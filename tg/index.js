@@ -933,7 +933,7 @@ const server = http.createServer(async (req, res) => {
         if (p[3] === "send") return send(res, 200, await chat.sendText(acc, uid, b.text, by, { replyTo: b.replyTo }));
         if (p[3] === "react") return send(res, 200, await chat.react(acc, uid, b.msg, b.emoji));
         if (p[3] === "gif") return send(res, 200, await extras.sendGif(acc, uid, b.key, by));
-        if (p[3] === "tip") return send(res, 200, b.stars ? await tips.sendLink(acc, uid, b, by) : { tips: await tips.ofFan(acc, uid) });
+        if (p[3] === "tip") return send(res, 200, b.stars || b.usd ? await tips.sendLink(acc, uid, b, by) : { tips: await tips.ofFan(acc, uid) });
         if (p[3] === "delete") return send(res, 200, await chat.remove(acc, uid, b.msg));
         if (p[3] === "notes") return send(res, 200, await chat.setNotes(acc, uid, b.notes));
         if (p[3] === "assign") return send(res, 200, await chat.assign(acc, uid, by, !!b.off));
