@@ -153,7 +153,7 @@ function Heart() {
 }
 
 const CSS = `
-.tp{min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:24px 16px;background:#160d14;color:#fff;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;position:relative;overflow:hidden}
+.tp{min-height:var(--tg-viewport-stable-height,100dvh);display:flex;align-items:center;justify-content:center;padding:calc(24px + var(--tg-safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px)) 16px calc(24px + var(--tg-safe-area-inset-bottom,0px) + var(--tg-content-safe-area-inset-bottom,0px));background:#160d14;color:#fff;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;position:relative;overflow:hidden}
 .tp-glow{position:absolute;inset:-30% -30% auto;height:80%;background:radial-gradient(closest-side,rgba(255,79,139,.32),transparent);pointer-events:none}
 .tp-card{position:relative;width:100%;max-width:380px;text-align:center;padding:28px 22px 22px;border-radius:28px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.08);backdrop-filter:blur(8px)}
 .tp-photo{position:relative;width:104px;height:104px;margin:0 auto 16px}
