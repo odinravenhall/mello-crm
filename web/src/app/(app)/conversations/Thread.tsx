@@ -9,7 +9,11 @@ import { GifPicker, langName, translate, type Tr } from "./Extras";
 import { FanScriptsList, ScriptCard, ScriptPicker, useFanScripts } from "./ScriptRunner";
 
 type Ppv = { id: number; stars: number; kind: string; caption: string | null; sent_by_name: string | null; sent_at: string; paid_at: string | null };
-type ThreadData = { fan: Conv; messages: Msg[]; viewers: string[]; ppvs?: Ppv[]; tiers?: { name: string; min: number; emoji: string; color: string }[] };
+type Tip = { id: number; kind: "link" | "page" | "gift"; stars: number; usd: number | null; sent_by_name: string | null; sent_at: string; paid_at: string | null; gift: string | null };
+/** ≈ dollars payés par le fan pour des étoiles (prix des packs de Telegram), comme sur la page de pourboire. */
+const FAN_USD = 0.02;
+const usdOf = (stars: number) => Math.round(stars * FAN_USD).toLocaleString("fr-FR");
+type ThreadData = { fan: Conv; messages: Msg[]; viewers: string[]; ppvs?: Ppv[]; tips?: Tip[]; tiers?: { name: string; min: number; emoji: string; color: string }[] };
 
 const day = (iso: string) => {
   const d = new Date(iso);
@@ -426,7 +430,7 @@ export function Thread({ acc, uid, me, can, model, onBack, onChange, side = fals
         </div>
       </section>
 
-      {panel && fan && !side ? <FanPanel fan={fan} model={model} can={can} base={base} reload={load} ppvs={data?.ppvs ?? []} tiers={data?.tiers}
+      {panel && fan && !side ? <FanPanel fan={fan} model={model} can={can} base={base} reload={load} ppvs={data?.ppvs ?? []} tips={data?.tips ?? []} tiers={data?.tiers}
         scripts={can.scripts && scr ? <FanScriptsList base={base} runs={scr.runs} reload={reloadScr} /> : null} /> : null}
     </>
   );
@@ -582,7 +586,7 @@ const SHEET_GROUPS: [string, [keyof NonNullable<Conv["sheet"]>, string, string][
   ["Sa vie", [["firstName", "Prénom", "son vrai prénom"], ["age", "Âge", ""], ["city", "Ville", ""], ["hobbies", "Loisirs", ""], ["sport", "Sport", ""]]],
 ];
 
-function FanPanel({ fan, model, can, base, reload, ppvs, scripts, tiers }: { fan: Conv; model: Model | null; can: Can; base: string; reload: () => void; ppvs: Ppv[]; scripts?: React.ReactNode; tiers?: ThreadData["tiers"] }) {
+function FanPanel({ fan, model, can, base, reload, ppvs, tips, scripts, tiers }: { fan: Conv; model: Model | null; can: Can; base: string; reload: () => void; ppvs: Ppv[]; tips: Tip[]; scripts?: React.ReactNode; tiers?: ThreadData["tiers"] }) {
   const FAN_TIERS: [number, string, string, string][] = tiers?.length ? [...tiers].sort((a, b) => b.min - a.min).map((x) => [x.min, x.name, x.color, x.emoji]) : DEFAULT_FAN_TIERS;
   const [notes, setNotes] = useState(fan.notes || "");
   const [saved, setSaved] = useState(true);
@@ -595,6 +599,10 @@ function FanPanel({ fan, model, can, base, reload, ppvs, scripts, tiers }: { fan
   const lastPaid = ppvs.find((p) => p.paid_at)?.paid_at;
   const pend = ppvs.filter((p) => !p.paid_at);
   const paid = ppvs.filter((p) => p.paid_at);
+  const tipsIn = tips.filter((x) => x.paid_at);
+  const tipStars = tipsIn.reduce((x, p) => x + p.stars, 0);
+  const ppvStars = paid.reduce((x, p) => x + p.stars, 0);
+  const tipsOut = tips.filter((x) => x.kind !== "gift");
 
   return (
     <aside className="sg-col sq-scroll hidden w-[320px] shrink-0 overflow-y-auto lg:block">
@@ -688,8 +696,10 @@ function FanPanel({ fan, model, can, base, reload, ppvs, scripts, tiers }: { fan
           <div className="grid grid-cols-2 gap-2">
             <Stat v={String(pend.length)} l="médias en attente" />
             <Stat v={String(paid.length)} l="médias payés" green={paid.length > 0} />
+            <Stat v={String(tipsIn.length)} l="tips reçus" green={tipsIn.length > 0} />
+            <Stat v={tipStars ? `≈ ${usdOf(tipStars)} $` : "0 $"} l={tipStars ? `en tips · ${tipStars.toLocaleString("fr-FR")} ⭐` : "en tips"} green={tipStars > 0} />
           </div>
-          <PpvTimeline ppvs={ppvs} />
+          <PpvTimeline ppvs={ppvs} tips={tips} />
           <div>
             <p className="sq-label">En bref</p>
             <Info rows={[
@@ -698,6 +708,9 @@ function FanPanel({ fan, model, can, base, reload, ppvs, scripts, tiers }: { fan
               ["PPV payés", String(fan.ppvPaid)],
               ["Conversion", ppvs.length ? Math.round((paid.length / ppvs.length) * 100) + " %" : "—"],
               ["Panier moyen", paid.length ? Math.round(paid.reduce((x, p) => x + p.stars, 0) / paid.length) + " ⭐" : "—"],
+              ["Tips envoyés", tipsOut.length ? `${tipsOut.filter((x) => x.paid_at).length} payés / ${tipsOut.length}` : "—"],
+              ["Tip moyen", tipsIn.length ? `≈ ${usdOf(tipStars / tipsIn.length)} $` : "—"],
+              ["Total PPV + tips", ppvStars + tipStars ? `${(ppvStars + tipStars).toLocaleString("fr-FR")} ⭐ · ≈ ${usdOf(ppvStars + tipStars)} $` : "—"],
             ]} />
           </div>
         </div>
@@ -767,34 +780,54 @@ function FanLists({ base, canEdit, uid }: { base: string; canEdit: boolean; uid:
   );
 }
 
-// Timeline PPV : tout ce qui a été proposé au fan, payé ou non, par qui et quand.
-function PpvTimeline({ ppvs }: { ppvs: Ppv[] }) {
+// Timeline du fan (09/12/2026) : PPV proposés ET tips (pages de pourboire, liens, cadeaux Telegram), du plus récent au
+// plus ancien, filtrables. Payé en vert, en attente en gris, avec qui l'a envoyé et le délai avant paiement.
+type Ev = { key: string; at: string; type: "ppv" | "tip"; stars: number; usd: number | null; title: string; paid_at: string | null; sent_at: string; by: string | null; note: string | null; gift: boolean };
+function PpvTimeline({ ppvs, tips }: { ppvs: Ppv[]; tips: Tip[] }) {
   const [open, setOpen] = useState(false);
-  if (!ppvs.length) return null;
-  const shown = open ? ppvs : ppvs.slice(0, 4);
-  const paid = ppvs.filter((p) => p.paid_at).length;
+  const [only, setOnly] = useState<"all" | "ppv" | "tip">("all");
+  const evs: Ev[] = [
+    ...ppvs.map((p) => ({ key: "p" + p.id, at: p.sent_at, type: "ppv" as const, stars: p.stars, usd: null, title: p.kind === "video" ? "Vidéo" : "Photo", paid_at: p.paid_at, sent_at: p.sent_at, by: p.sent_by_name, note: p.caption, gift: false })),
+    ...tips.map((t) => ({ key: "t" + t.id, at: t.paid_at && t.kind === "gift" ? t.paid_at : t.sent_at, type: "tip" as const, stars: t.stars, usd: t.usd, title: t.kind === "gift" ? (t.gift && t.gift !== "Cadeau" ? `Cadeau · ${t.gift}` : "Cadeau Telegram") : "Tips", paid_at: t.paid_at, sent_at: t.sent_at, by: t.kind === "gift" ? null : t.sent_by_name, note: null, gift: t.kind === "gift" })),
+  ].sort((x, y) => new Date(y.at).getTime() - new Date(x.at).getTime());
+  if (!evs.length) return null;
+  const list = evs.filter((e) => only === "all" || e.type === only);
+  const shown = open ? list : list.slice(0, 5);
+  const paidN = evs.filter((e) => e.paid_at).length;
   const at = (iso: string) => new Date(iso).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const delay = (a: string, b: string) => {
     const m = Math.round((new Date(b).getTime() - new Date(a).getTime()) / 60000);
     return m < 60 ? `${Math.max(0, m)} min` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} j`;
   };
+  const amount = (e: Ev) =>
+    e.type === "tip" && !e.paid_at && e.usd != null ? `${e.usd.toLocaleString("fr-FR")} $ proposé` : `${e.stars.toLocaleString("fr-FR")} ⭐ · ≈ ${usdOf(e.stars)} $`;
+  const status = (e: Ev) => (e.gift ? "reçu" : e.paid_at ? `payé en ${delay(e.sent_at, e.paid_at)}` : "pas payé");
+  const color = (e: Ev) => (e.type === "tip" ? "#F59E0B" : "var(--sg-acc)");
   return (
     <div>
-      <p className="sq-label flex items-center justify-between">PPV proposés <span className="font-mono" style={{ color: "var(--sg-dim)" }}>{paid} / {ppvs.length} payés</span></p>
+      <p className="sq-label flex items-center justify-between">Timeline <span className="font-mono" style={{ color: "var(--sg-dim)" }}>{paidN} / {evs.length} payés</span></p>
+      <div className="mb-2 flex gap-1">
+        {([["all", "Tout"], ["ppv", `PPV · ${ppvs.length}`], ["tip", `Tips · ${tips.length}`]] as const).map(([k, l]) => (
+          <button key={k} className="sq-chip" data-on={only === k} onClick={() => { setOnly(k); setOpen(false); }}>{l}</button>
+        ))}
+      </div>
+      {!list.length ? <p className="text-[12px]" style={{ color: "var(--sg-mute)" }}>Rien pour l’instant.</p> : null}
       <ol className="relative ml-1.5 flex flex-col gap-2.5 border-l pl-3.5" style={{ borderColor: "var(--sg-line2)" }}>
-        {shown.map((p) => (
-          <li key={p.id} className="relative">
-            <span className="absolute -left-[19px] top-1 size-2 rounded-[2px]" style={{ background: p.paid_at ? "var(--sg-acc)" : "var(--sg-s3)", boxShadow: p.paid_at ? "none" : "inset 0 0 0 1px var(--sg-line2)" }} />
+        {shown.map((e) => (
+          <li key={e.key} className="relative">
+            <span className="absolute -left-[19px] top-1 size-2 rounded-full" style={{ background: e.paid_at ? color(e) : "var(--sg-s3)", boxShadow: e.paid_at ? "none" : "inset 0 0 0 1px var(--sg-line2)" }} />
             <p className="flex items-baseline justify-between gap-2 text-[12.5px]">
-              <span style={{ color: "var(--sg-hi)" }}><b className="font-mono">{p.stars} ⭐</b> · {p.kind === "video" ? "vidéo" : "photo"}</span>
-              <span className="shrink-0 text-[11px] font-semibold" style={{ color: p.paid_at ? "var(--sg-good)" : "var(--sg-dim)" }}>{p.paid_at ? `payé en ${delay(p.sent_at, p.paid_at)}` : "pas payé"}</span>
+              <span className="min-w-0 truncate" style={{ color: "var(--sg-hi)" }}>
+                {e.type === "tip" ? (e.gift ? "🎁 " : "💝 ") : "🔒 "}<b>{e.title}</b> · <span className="font-mono">{amount(e)}</span>
+              </span>
+              <span className="shrink-0 text-[11px] font-semibold" style={{ color: e.paid_at ? "var(--sg-good)" : "var(--sg-dim)" }}>{status(e)}</span>
             </p>
-            <p className="truncate text-[11px]" style={{ color: "var(--sg-mute)" }}>{at(p.sent_at)}{p.sent_by_name ? ` · ${p.sent_by_name}` : ""}{p.caption ? ` · ${p.caption}` : ""}</p>
+            <p className="truncate text-[11px]" style={{ color: "var(--sg-mute)" }}>{at(e.at)}{e.by ? ` · ${e.by}` : ""}{e.note ? ` · ${e.note}` : ""}</p>
           </li>
         ))}
       </ol>
-      {ppvs.length > 4 ? (
-        <button className="mt-1.5 text-[11.5px] font-semibold" style={{ color: "var(--sg-acc)" }} onClick={() => setOpen(!open)}>{open ? "Moins" : `Voir les ${ppvs.length}`}</button>
+      {list.length > 5 ? (
+        <button className="mt-1.5 text-[11.5px] font-semibold" style={{ color: "var(--sg-acc)" }} onClick={() => setOpen(!open)}>{open ? "Moins" : `Voir les ${list.length}`}</button>
       ) : null}
     </div>
   );

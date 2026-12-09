@@ -268,8 +268,11 @@ module.exports = function chat({ sql, live, botApi, open, human, rules, vault })
     // Timeline PPV du fan : tout ce qui lui a été proposé, payé ou non.
     const ppvs = await sql`select id, stars, kind, caption, sent_by_name, sent_at, paid_at from tg_ppv
       where account_id = ${acc} and user_id = ${uid} and msg_id is not null order by sent_at desc limit 100`;
+    // Pourboires du fan (page de pourboire, ancien lien en étoiles, cadeaux Telegram) pour l'onglet Stats.
+    const tips = await sql`select id, kind, stars, usd::float as usd, sent_by_name, sent_at, paid_at, gift from tg_tips
+      where account_id = ${acc} and user_id = ${uid} and (kind = 'gift' or msg_id is not null) order by coalesce(paid_at, sent_at) desc limit 100`.catch(() => []);
     const [src] = f.src_link_id ? await sql`select l.name, l.kind, l.source, c.title as channel from trk_links l left join trk_channels c on c.id = l.channel_ref where l.id = ${f.src_link_id}`.catch(() => []) : [];
-    return { tiers: tiers.get(), fan: { ...fanView(f), src: src ? { name: src.name, kind: src.kind, source: src.source, channel: src.channel, at: f.src_at } : null }, ppvs, messages: rows.reverse().map((r) => ({ ...r, seen: r.out && Number(r.id) <= Number(f.read_out_max) })) };
+    return { tiers: tiers.get(), fan: { ...fanView(f), src: src ? { name: src.name, kind: src.kind, source: src.source, channel: src.channel, at: f.src_at } : null }, ppvs, tips, messages: rows.reverse().map((r) => ({ ...r, seen: r.out && Number(r.id) <= Number(f.read_out_max) })) };
   }
 
   function tier(stars) {
