@@ -59,7 +59,7 @@ module.exports = function tips({ sql, chat, botApi, open }) {
   // Envoie la page de pourboire au fan : son petit mot, puis « 💝 Faire un pourboire » (lien caché, pas d'aperçu).
   async function sendPage(acc, uid, b, by) {
     const usd = Math.round(Number(b.usd) * 100) / 100;
-    if (!(usd >= 1 && usd <= 200)) throw new Error("Montant entre 1 $ et 200 $");
+    if (!(usd >= 1 && usd <= 1000)) throw new Error("Montant entre 1 $ et 1 000 $");
     const text = String(b.text || "").trim().slice(0, 900);
     const token = await botOf(acc);
     const [a] = await sql`select bot_username from tg_accounts where id = ${acc}`;
@@ -97,7 +97,7 @@ module.exports = function tips({ sql, chat, botApi, open }) {
   // Le fan a choisi son montant : lien de paiement en étoiles de CE montant (un par clic, le dernier payé compte).
   async function pay(tok, usdIn) {
     const usd = Math.round(Number(usdIn) * 100) / 100;
-    if (!(usd >= 1 && usd <= 500)) throw new Error("Choisis un montant entre 1 $ et 500 $");
+    if (!(usd >= 1 && usd <= 1000)) throw new Error("Choisis un montant entre 1 $ et 1 000 $");
     const [t] = await sql`select t.id, t.account_id, t.paid_at, a.first_name, a.name from tg_tips t join tg_accounts a on a.id = t.account_id
       where t.token = ${tok} and t.kind = 'page'`;
     if (!t) throw new Error("Ce lien n’existe plus");

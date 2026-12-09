@@ -15,8 +15,15 @@ type Tg = {
 };
 const tgApp = (): Tg | null => ((window as unknown as { Telegram?: { WebApp?: Tg } }).Telegram?.WebApp ?? null);
 
-const CHIPS = [5, 10, 25, 50];
-const MAX = 200;
+const CHIPS = [5, 20, 50, 100];
+const MAX = 1000;
+// Curseur jusqu'à 1 000 $, précis sur les petits montants : position (0-100) ↔ dollars, arrondis selon la taille.
+const toUsd = (p: number) => {
+  const v = 1 + (MAX - 1) * Math.pow(p / 100, 3);
+  const step = v < 20 ? 1 : v < 100 ? 5 : v < 500 ? 10 : 50;
+  return Math.min(MAX, Math.max(1, Math.round(v / step) * step));
+};
+const toPos = (usd: number) => 100 * Math.cbrt((usd - 1) / (MAX - 1));
 
 function tokenOf(): string {
   const q = new URLSearchParams(window.location.search);
@@ -84,7 +91,7 @@ export function TipPage() {
     }
   }
 
-  const pct = ((usd - 1) / (MAX - 1)) * 100;
+  const pct = toPos(usd);
   return (
     <main className="tp">
       <style>{CSS}</style>
@@ -123,7 +130,7 @@ export function TipPage() {
                 <button key={v} type="button" data-on={usd === v} onClick={() => { setUsd(v); tgApp()?.HapticFeedback?.impactOccurred?.("light"); }}>{v} $</button>
               ))}
             </div>
-            <input className="tp-range" type="range" min={1} max={MAX} step={1} value={usd} onChange={(e) => setUsd(Number(e.target.value))} style={{ ["--p" as string]: `${pct}%` }} aria-label="Montant en dollars" />
+            <input className="tp-range" type="range" min={0} max={100} step={0.1} value={pct} onChange={(e) => setUsd(toUsd(Number(e.target.value)))} style={{ ["--p" as string]: `${pct}%` }} aria-label="Montant en dollars" />
             <button className="tp-pay" type="button" onClick={pay} disabled={busy}>
               {busy ? "Ouverture du paiement…" : <>Envoyer {usd} $ <Heart /></>}
             </button>

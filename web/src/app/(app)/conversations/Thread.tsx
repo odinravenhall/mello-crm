@@ -313,7 +313,7 @@ export function Thread({ acc, uid, me, can, model, onBack, onChange, side = fals
                 {[5, 10, 25, 50, 100].map((v) => (
                   <button key={v} className="sq-chip" data-on={tipUsd === v} onClick={() => setTipUsd(v)}>{v} $</button>
                 ))}
-                <input className="sq-field" type="number" min={1} max={200} value={tipUsd} onChange={(e) => setTipUsd(Math.max(0, Math.min(200, Math.round(Number(e.target.value) || 0))))} style={{ width: 80, height: 30 }} /> <span className="text-[12px]" style={{ color: "var(--sg-mute)" }}>$</span>
+                <input className="sq-field" type="number" min={1} max={1000} value={tipUsd} onChange={(e) => setTipUsd(Math.max(0, Math.min(1000, Math.round(Number(e.target.value) || 0))))} style={{ width: 80, height: 30 }} /> <span className="text-[12px]" style={{ color: "var(--sg-mute)" }}>$</span>
               </div>
               <p className="mt-1.5 text-[11.5px]" style={{ color: "var(--sg-mute)" }}>
                 Le fan paie ≈ {tipUsd} $ · lien de {Math.max(1, Math.round(tipUsd / 0.02))} ⭐ · vous touchez ≈ {(Math.max(1, Math.round(tipUsd / 0.02)) * 0.013).toFixed(2).replace(".", ",")} $
