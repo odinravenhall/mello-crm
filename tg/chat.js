@@ -259,8 +259,10 @@ module.exports = function chat({ sql, live, botApi, open, human, rules, vault })
       }
     }
     const rows = await sql`select m.msg_id::text as id, m.out, m.text, m.kind, m.stars, m.date, m.sent_by_name, m.deleted,
-        p.id as ppv_id, p.paid_at, p.kind as ppv_kind, p.caption as ppv_caption
+        p.id as ppv_id, p.paid_at, p.kind as ppv_kind, p.caption as ppv_caption,
+        t.kind as tip_kind, t.usd::float as tip_usd, t.stars as tip_stars, t.paid_at as tip_paid_at
       from tg_messages m left join tg_ppv p on p.account_id = m.account_id and p.user_id = m.user_id and p.msg_id = m.msg_id
+      left join tg_tips t on t.account_id = m.account_id and t.user_id = m.user_id and t.msg_id = m.msg_id and t.kind in ('link', 'page')
       where m.account_id = ${acc} and m.user_id = ${uid} ${before ? sql`and m.msg_id < ${Number(before)}` : sql``}
       order by m.msg_id desc limit 80`;
     // Timeline PPV du fan : tout ce qui lui a été proposé, payé ou non.
@@ -404,11 +406,14 @@ module.exports = function chat({ sql, live, botApi, open, human, rules, vault })
     text = String(text || "").trim();
     if (!text) throw new Error("Message vide");
     if (text.length > 4096) throw new Error("Message trop long (4096 caractères au plus)");
-    await rules.checkText(text);
+    await rules.checkText(opts.html ? text.replace(/<[^>]+>/g, "") : text);
     if (!opts.mass) await rules.pace(by, acc, uid);
     const f = await fanOf(acc, uid);
     const client = clientOf(acc);
-    const m = await client.sendMessage(peerOf(f), { message: text, replyTo: Number(opts.replyTo) || undefined });
+    // `html` : texte avec un lien caché (page de pourboire), envoyé sans aperçu de lien.
+    const m = await client.sendMessage(peerOf(f), opts.html
+      ? { message: text, parseMode: "html", linkPreview: false, replyTo: Number(opts.replyTo) || undefined }
+      : { message: text, replyTo: Number(opts.replyTo) || undefined });
     await afterSend(acc, uid, client, f, m, by);
     return { ok: true, id: String(m.id), msgId: Number(m.id) };
   }

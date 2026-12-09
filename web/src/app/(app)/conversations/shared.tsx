@@ -50,6 +50,11 @@ export type Msg = {
   paid_at: string | null;
   ppv_kind: string | null;
   seen: boolean;
+  /** Lien de pourboire envoyé dans ce message (« page » = page de pourboire en dollars). */
+  tip_kind?: "link" | "page" | null;
+  tip_usd?: number | null;
+  tip_stars?: number | null;
+  tip_paid_at?: string | null;
 };
 
 export async function api<T = Record<string, unknown>>(path: string, body?: unknown): Promise<T> {

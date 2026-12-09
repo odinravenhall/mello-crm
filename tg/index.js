@@ -889,6 +889,27 @@ const server = http.createServer(async (req, res) => {
       if (req.method === "POST" && p[1] === "test-hook") return send(res, 200, await rules.testHook(b.url));
       return send(res, 404, { error: "introuvable" });
     }
+    if (p[0] === "tippage") {
+      // Page publique de pourboire (le site la relaie sans connexion) : seulement par son jeton.
+      if (req.method === "GET" && p[2] === "avatar") {
+        const buf = await tips.pubAvatar(p[1]);
+        if (!buf) return send(res, 404, { error: "pas de photo" });
+        res.writeHead(200, { "content-type": "image/jpeg", "cache-control": "private, max-age=3600" });
+        return res.end(buf);
+      }
+      if (req.method === "GET" && p.length === 2) {
+        const r = await tips.pub(p[1]);
+        return r ? send(res, 200, r) : send(res, 404, { error: "Ce lien n’existe plus" });
+      }
+      if (req.method === "POST" && p[2] === "pay") {
+        try {
+          return send(res, 200, await tips.pay(p[1], (await body(req)).usd));
+        } catch (e) {
+          return send(res, 400, { error: e.message });
+        }
+      }
+      return send(res, 404, { error: "introuvable" });
+    }
     if (p[0] === "chat") {
       const by = req.headers["x-by-id"] ? { id: Number(req.headers["x-by-id"]), name: decodeURIComponent(String(req.headers["x-by-name"] || "")) } : null;
       const q = Object.fromEntries(url.searchParams);

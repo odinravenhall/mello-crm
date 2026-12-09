@@ -21,7 +21,7 @@ function rightFor(method: string, p: string[], body?: Record<string, unknown>): 
       if (p[3] === "flags") return "alias" in (body || {}) || "sheet" in (body || {}) ? ["fans.edit"] : ["chat.view"];
       if (p[3] === "react") return ["chat.view"];
       if (p[3] === "gif") return ["chat.media"];
-      if (p[3] === "tip") return body?.stars ? ["chat.ppv"] : ["chat.view"];
+      if (p[3] === "tip") return body?.stars || body?.usd ? ["chat.ppv"] : ["chat.view"];
       if (p[3] === "vault") return Number(body?.stars) > 0 ? ["chat.ppv"] : ["chat.media"];
       if (p[3] === "lists") return body?.list ? ["fans.edit"] : ["chat.view"];
       if (p[3] === "oc") return ["fans.edit"];

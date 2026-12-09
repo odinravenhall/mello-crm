@@ -15,6 +15,11 @@ const nextConfig = {
           { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" },
         ],
       },
+      // Page de pourboire : ouverte aussi dans la Mini App de Telegram (cadre de web.telegram.org sur ordinateur).
+      {
+        source: "/p",
+        headers: [{ key: "Content-Security-Policy", value: "frame-ancestors https://web.telegram.org https://*.telegram.org; object-src 'none'; base-uri 'self'; form-action 'self'" }],
+      },
     ];
   },
 };

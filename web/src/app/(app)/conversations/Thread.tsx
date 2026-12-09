@@ -48,7 +48,7 @@ export function Thread({ acc, uid, me, can, model, onBack, onChange, side = fals
   const [emo, setEmo] = useState(false);
   const [gif, setGif] = useState(false);
   const [tipOpen, setTipOpen] = useState(false);
-  const [tipStars, setTipStars] = useState(100);
+  const [tipUsd, setTipUsd] = useState(10);
   // Traduction : à la demande par message, tout le fil (en-tête) ou ce qu'on écrit (Alt+T).
   const [tr, setTr] = useState<Record<string, Tr | "…">>({});
   const [trAll, setTrAll] = useState(false);
@@ -142,7 +142,7 @@ export function Thread({ acc, uid, me, can, model, onBack, onChange, side = fals
     setSendErr(null);
     try {
       if (tipOpen) {
-        await api(`${base}/tip`, { stars: tipStars, text: t });
+        await api(`${base}/tip`, { usd: tipUsd, text: t });
         setTipOpen(false);
       } else if (ppvOpen && ppvVault) {
         await api(`${base}/vault`, { item: ppvVault.id, stars: ppvStars, caption: t });
@@ -305,16 +305,19 @@ export function Thread({ acc, uid, me, can, model, onBack, onChange, side = fals
             <div className="mb-2 rounded-[14px] p-3" style={{ background: "rgb(245 158 11 / 0.08)", border: "1px solid rgb(245 158 11 / 0.3)" }}>
               <div className="flex items-center gap-2">
                 <Gift className="size-4" style={{ color: "#F59E0B" }} />
-                <b className="flex-1 text-[13px]" style={{ color: "var(--sg-hi)" }}>Pourboire en étoiles</b>
+                <b className="flex-1 text-[13px]" style={{ color: "var(--sg-hi)" }}>Page de pourboire</b>
                 <button className="sg-icon-btn" style={{ width: 24, height: 24 }} onClick={() => setTipOpen(false)}><X className="size-3.5" /></button>
               </div>
-              <p className="mt-1 text-[11.5px]" style={{ color: "var(--sg-mute)" }}>Le fan reçoit ton message + un lien de paiement Telegram ; il paie en étoiles au bot PPV de la modèle.</p>
+              <p className="mt-1 text-[11.5px]" style={{ color: "var(--sg-mute)" }}>Le fan reçoit ton message + « 💝 Faire un pourboire » : une page avec la photo de la modèle où il choisit son montant en dollars (celui-ci est proposé d’office), puis il paie en étoiles au bot PPV.</p>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                {[50, 100, 250, 500, 1000].map((v) => (
-                  <button key={v} className="sq-chip" data-on={tipStars === v} onClick={() => setTipStars(v)}>{v} ⭐</button>
+                {[5, 10, 25, 50, 100].map((v) => (
+                  <button key={v} className="sq-chip" data-on={tipUsd === v} onClick={() => setTipUsd(v)}>{v} $</button>
                 ))}
-                <input className="sq-field" type="number" min={1} max={10000} value={tipStars} onChange={(e) => setTipStars(Math.max(0, Math.min(10000, Number(e.target.value) || 0)))} style={{ width: 100, height: 30 }} />
+                <input className="sq-field" type="number" min={1} max={200} value={tipUsd} onChange={(e) => setTipUsd(Math.max(0, Math.min(200, Math.round(Number(e.target.value) || 0))))} style={{ width: 80, height: 30 }} /> <span className="text-[12px]" style={{ color: "var(--sg-mute)" }}>$</span>
               </div>
+              <p className="mt-1.5 text-[11.5px]" style={{ color: "var(--sg-mute)" }}>
+                Le fan paie ≈ {tipUsd} $ · lien de {Math.max(1, Math.round(tipUsd / 0.02))} ⭐ · vous touchez ≈ {(Math.max(1, Math.round(tipUsd / 0.02)) * 0.013).toFixed(2).replace(".", ",")} $
+              </p>
             </div>
           ) : null}
           {picker ? (
@@ -406,8 +409,8 @@ export function Thread({ acc, uid, me, can, model, onBack, onChange, side = fals
               <button className="sq-tool" data-on={trOut} onClick={() => setTrOut(!trOut)} title="Écrire en français, envoyer dans la langue du fan (Alt+T)"><Languages className="size-4" /></button>
               <span className="flex-1" />
               {tipOpen ? (
-                <button className="sq-btn" style={{ height: 36 }} disabled={!(tipStars >= 1) || sending} onClick={send}>
-                  {sending ? <Loader2 className="size-4 animate-spin" /> : <Gift className="size-4" />} Envoyer le lien · {tipStars} ⭐
+                <button className="sq-btn" style={{ height: 36 }} disabled={!(tipUsd >= 1) || sending} onClick={send}>
+                  {sending ? <Loader2 className="size-4 animate-spin" /> : <Gift className="size-4" />} Envoyer la page · {tipUsd} $
                 </button>
               ) : ppvOpen ? (
                 <button className="sq-btn" style={{ height: 36 }} disabled={!ppvReady || sending} onClick={send} title={ppvFile || ppvVault ? "" : "Choisis d’abord la photo ou la vidéo"}>
@@ -435,7 +438,7 @@ function Bubble({ m, acc, uid, canDel, onDel, onReply, onReact, tr, onTr }: {
   const src = `/api/tg-file/chat/${acc}/${uid}/media/${m.id}`;
   const visual = m.kind && ["photo", "video", "round", "gif", "sticker"].includes(m.kind);
   const me = m.out;
-  const tipUrl = m.text?.match(/https:\/\/t\.me\/(\$[\w-]+|invoice\/[\w-]+)/)?.[0] ?? null;
+  const tipUrl = m.tip_kind === "page" ? "💝 Faire un pourboire" : m.text?.match(/https:\/\/t\.me\/(\$[\w-]+|invoice\/[\w-]+)/)?.[0] ?? null;
   return (
     <div className={`group flex ${me ? "justify-end" : "justify-start"}`}>
       <div className={`flex max-w-[78%] flex-col ${me ? "items-end" : "items-start"}`}>
@@ -455,7 +458,7 @@ function Bubble({ m, acc, uid, canDel, onDel, onReply, onReact, tr, onTr }: {
               <p className="px-3.5 pt-2 text-[12.5px]" style={{ color: "var(--sg-mute)" }}><FileText className="mr-1 inline size-3.5" />{{ file: "Fichier", geo: "Position", contact: "Contact" }[m.kind] ?? "Message"}</p>
             ) : null}
             {tipUrl ? (
-              <p className="flex items-center gap-1.5 px-3.5 pt-2 text-[12px] font-semibold" style={{ opacity: 0.85 }}><Gift className="size-3.5" /> Lien de pourboire en étoiles</p>
+              <p className="flex items-center gap-1.5 px-3.5 pt-2 text-[12px] font-semibold" style={{ opacity: 0.85 }}><Gift className="size-3.5" /> {m.tip_kind === "page" ? (m.tip_paid_at ? `Pourboire reçu · ≈ ${Math.round((m.tip_stars || 0) * 0.02)} $ (${m.tip_stars} ⭐)` : `Page de pourboire · ${m.tip_usd ?? "?"} $ proposé`) : "Lien de pourboire en étoiles"}</p>
             ) : null}
             {m.text && (!tipUrl || m.text.replace(tipUrl, "").trim()) ? <p className="whitespace-pre-wrap break-words px-3.5 py-2 text-[14px] leading-relaxed">{tr && tr !== "…" && tr.from !== "fr" ? tr.text : tipUrl ? m.text.replace(tipUrl, "").trim() : m.text}</p> : visual ? null : !m.kind ? <p className="px-3.5 py-2 text-[14px]">…</p> : <div className="h-2" />}
             {m.text && tr ? (
