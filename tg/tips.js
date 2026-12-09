@@ -111,8 +111,8 @@ module.exports = function tips({ sql, chat, botApi, open }) {
     const token = await botOf(t.account_id);
     const who = t.first_name || t.name || "elle";
     const url = await botApi(token, "createInvoiceLink", {
-      title: "Pourboire 💝", description: `Un pourboire pour ${who} (≈ ${usd} $)`.slice(0, 255), payload: `tip:${t.id}:${stars}`,
-      currency: "XTR", prices: [{ label: "Pourboire", amount: stars }],
+      title: "un tips", description: `Un tips pour ${who} (≈ ${usd} $)`.slice(0, 255), payload: `tip:${t.id}:${stars}`,
+      currency: "XTR", prices: [{ label: "Tips", amount: stars }],
     });
     return { url, stars };
   }
