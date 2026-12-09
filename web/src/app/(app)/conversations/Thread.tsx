@@ -308,7 +308,7 @@ export function Thread({ acc, uid, me, can, model, onBack, onChange, side = fals
                 <b className="flex-1 text-[13px]" style={{ color: "var(--sg-hi)" }}>Page de pourboire</b>
                 <button className="sg-icon-btn" style={{ width: 24, height: 24 }} onClick={() => setTipOpen(false)}><X className="size-3.5" /></button>
               </div>
-              <p className="mt-1 text-[11.5px]" style={{ color: "var(--sg-mute)" }}>Le fan reçoit ton message + « 💝 Faire un pourboire » : une page avec la photo de la modèle où il choisit son montant en dollars (celui-ci est proposé d’office), puis il paie en étoiles au bot PPV.</p>
+              <p className="mt-1 text-[11.5px]" style={{ color: "var(--sg-mute)" }}>Le fan reçoit ton message + « 👉 TIPS ICI 👈 » : une page avec la photo de la modèle où il choisit son montant en dollars (celui-ci est proposé d’office), puis il paie en étoiles au bot PPV.</p>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 {[5, 10, 25, 50, 100].map((v) => (
                   <button key={v} className="sq-chip" data-on={tipUsd === v} onClick={() => setTipUsd(v)}>{v} $</button>
@@ -438,7 +438,7 @@ function Bubble({ m, acc, uid, canDel, onDel, onReply, onReact, tr, onTr }: {
   const src = `/api/tg-file/chat/${acc}/${uid}/media/${m.id}`;
   const visual = m.kind && ["photo", "video", "round", "gif", "sticker"].includes(m.kind);
   const me = m.out;
-  const tipUrl = m.tip_kind === "page" ? "💝 Faire un pourboire" : m.text?.match(/https:\/\/t\.me\/(\$[\w-]+|invoice\/[\w-]+)/)?.[0] ?? null;
+  const tipUrl = m.tip_kind === "page" ? (m.text?.includes("👉 TIPS ICI 👈") ? "👉 TIPS ICI 👈" : "💝 Faire un pourboire") : m.text?.match(/https:\/\/t\.me\/(\$[\w-]+|invoice\/[\w-]+)/)?.[0] ?? null;
   return (
     <div className={`group flex ${me ? "justify-end" : "justify-start"}`}>
       <div className={`flex max-w-[78%] flex-col ${me ? "items-end" : "items-start"}`}>

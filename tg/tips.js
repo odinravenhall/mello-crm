@@ -30,7 +30,7 @@ create unique index if not exists tg_tips_token on tg_tips(token) where token is
 alter table tg_accounts add column if not exists tip_app boolean not null default false;
 `;
 
-// Page de pourboire (09/12/2026) : le fan reçoit un lien caché derrière « 💝 Faire un pourboire » (sans aperçu), qui
+// Page de pourboire (09/12/2026) : le fan reçoit un lien caché derrière « 👉 TIPS ICI 👈 » (sans aperçu), qui
 // ouvre une petite page (photo de la modèle, cœur, montant en DOLLARS au choix) ; la page crée alors le lien de paiement
 // en étoiles du montant choisi. Dans Telegram, si le bot PPV a sa Mini App (BotFather → Bot Settings → Configure Mini
 // App, adresse https://mellocrm.fun/p), la page s'ouvre dedans (t.me/<bot>?startapp=<jeton>) ; sinon c'est un lien web.
@@ -61,7 +61,7 @@ module.exports = function tips({ sql, chat, botApi, open }) {
     return has;
   }
 
-  // Envoie la page de pourboire au fan : son petit mot, puis « 💝 Faire un pourboire » (lien caché, pas d'aperçu).
+  // Envoie la page de pourboire au fan : son petit mot, puis « 👉 TIPS ICI 👈 » (lien caché, pas d'aperçu).
   async function sendPage(acc, uid, b, by) {
     const usd = Math.round(Number(b.usd) * 100) / 100;
     if (!(usd >= 1 && usd <= 1000)) throw new Error("Montant entre 1 $ et 1 000 $");
@@ -76,7 +76,7 @@ module.exports = function tips({ sql, chat, botApi, open }) {
       const url = a?.bot_username && (await hasMiniApp(token, acc))
         ? `https://t.me/${a.bot_username}?startapp=${tok}`
         : `${(process.env.PUBLIC_URL || "https://mellocrm.fun").replace(/\/$/, "")}/p?t=${tok}`;
-      const html = (text ? esc(text) + "\n\n" : "") + `<a href="${esc(url)}">💝 Faire un pourboire</a>`;
+      const html = (text ? esc(text) + "\n\n" : "") + `<a href="${esc(url)}">👉 TIPS ICI 👈</a>`;
       const r = await chat.sendText(acc, uid, html, by, { html: true });
       await sql`update tg_tips set msg_id = ${r.msgId} where id = ${id}`;
       return { ok: true, id, url };

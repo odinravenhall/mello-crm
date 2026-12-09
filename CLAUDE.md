@@ -11,7 +11,7 @@ Jamais d'envoi de fichiers à la main sur le VPS, jamais de `push --force`. `.en
 - `web/` : site Next.js 16 ; `tg/` : service Telegram (GramJS). Tout nouveau fichier `tg/*.js` va dans la ligne COPY de `tg/Dockerfile`.
 - Plan et relevés de Moby : PLAN.md, MOBY-AUDIT.md, MOBY-ECARTS.md.
 - Pourboires (09/12/2026, `tg/tips.js`) : le CRM envoie une PAGE de pourboire en dollars (`/p?t=<jeton>`, `web/src/app/p`) derrière
-  « 💝 Faire un pourboire », sans aperçu de lien. Le fan choisit son montant, la page crée le lien en étoiles de ce montant
+  « 👉 TIPS ICI 👈 », sans aperçu de lien. Le fan choisit son montant, la page crée le lien en étoiles de ce montant
   (payload `tip:<id>:<étoiles>`). jusqu’à 1 000 $ (50 000 ⭐ acceptés par Telegram, vérifié) ; 1 ⭐ ≈ 0,02 $ payé par le fan, ≈ 0,013 $ touché. Si le bot PPV a sa Mini App principale
   (BotFather → Configure Mini App, adresse https://mellocrm.fun/p), le lien est `t.me/<bot>?startapp=<jeton>` (détecté par
   `getMe.has_main_web_app`), sinon le lien web.
