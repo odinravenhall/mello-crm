@@ -62,6 +62,19 @@ export function BotModal({ a, rights, onClose, reload }: { a: Account; rights: R
   const ready = botReady(a);
   const linked = !!(a.bc_id && a.bc_enabled);
 
+  async function tipApp(on: boolean) {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api(`accounts/${a.id}/tipapp`, { on });
+      reload();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function link() {
     setBusy(true);
     setErr(null);
@@ -138,6 +151,26 @@ export function BotModal({ a, rights, onClose, reload }: { a: Account; rights: R
               <li>Ajoute <b style={{ color: "var(--sg-hi)" }}>@{a.bot_username}</b>, choisis « Toutes les conversations ».</li>
               <li>Coche <b style={{ color: "var(--sg-hi)" }}>Répondre aux messages</b>. Cette étape passe au vert toute seule.</li>
             </ol>
+          )}
+        </Step>
+
+        <Step n={3} done={!!a.tip_app} title="Pourboires dans Telegram (facultatif)">
+          {!a.bot_username ? (
+            <p className="text-[12.5px]" style={{ color: "var(--sg-mute)" }}>D’abord le bot.</p>
+          ) : a.tip_app ? (
+            <div className="flex items-center gap-3">
+              <p className="flex-1 text-[13px]" style={{ color: "var(--sg-mute)" }}>La page de pourboire s’ouvre dans Telegram, sans quitter la conversation.</p>
+              {rights.bot ? <button className="text-[13px] font-semibold" style={{ color: "var(--sg-acc-soft)" }} disabled={busy} onClick={() => tipApp(false)}>Désactiver</button> : null}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3">
+              <ol className="flex list-decimal flex-col gap-1 pl-5 text-[12.5px] leading-relaxed" style={{ color: "var(--sg-mute)" }}>
+                <li><a className="font-semibold underline" style={{ color: "var(--sg-hi)" }} href="https://t.me/BotFather" target="_blank" rel="noreferrer">@BotFather</a> → <b style={{ color: "var(--sg-hi)" }}>/mybots</b> → @{a.bot_username} → <b style={{ color: "var(--sg-hi)" }}>Bot Settings → Configure Mini App → Main App</b>.</li>
+                <li>Active-la avec l’adresse <b className="font-mono" style={{ color: "var(--sg-hi)" }}>https://mellocrm.fun/p</b>.</li>
+                <li>Reviens ici et clique sur « C’est fait ».</li>
+              </ol>
+              {rights.bot ? <button className="sq-btn self-start" disabled={busy} onClick={() => tipApp(true)}>{busy ? <Loader2 className="size-4 animate-spin" /> : <Check className="size-4" />} C’est fait</button> : null}
+            </div>
           )}
         </Step>
       </div>

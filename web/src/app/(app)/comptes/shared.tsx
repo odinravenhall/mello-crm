@@ -19,6 +19,8 @@ export type Account = {
   bc_id: string | null;
   bc_enabled: boolean;
   bc_can_reply: boolean;
+  /** Mini App du bot activée dans BotFather (page de pourboire ouverte dans Telegram). */
+  tip_app?: boolean;
   proxy_id: number | null;
   proxy_country: string | null;
   proxy_label: string | null;

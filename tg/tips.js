@@ -27,6 +27,7 @@ create unique index if not exists tg_tips_gift on tg_tips(account_id, user_id, m
 alter table tg_tips add column if not exists token text;
 alter table tg_tips add column if not exists usd numeric;
 create unique index if not exists tg_tips_token on tg_tips(token) where token is not null;
+alter table tg_accounts add column if not exists tip_app boolean not null default false;
 `;
 
 // Page de pourboire (09/12/2026) : le fan reçoit un lien caché derrière « 💝 Faire un pourboire » (sans aperçu), qui
@@ -47,7 +48,11 @@ module.exports = function tips({ sql, chat, botApi, open }) {
     return open(a.bot_token_enc);
   }
 
-  async function hasMiniApp(token) {
+  // Mini App du bot : cochée à la main dans Comptes → Bot PPV (`tip_app`), car `getMe.has_main_web_app` de Telegram
+  // est resté faux 5 min après l'activation dans BotFather (09/12/2026) ; sinon on se fie à lui.
+  async function hasMiniApp(token, acc) {
+    const [a] = await sql`select tip_app from tg_accounts where id = ${acc}`;
+    if (a?.tip_app) return true;
     const hit = appCache.get(token);
     if (hit && Date.now() - hit.at < 10 * 60_000) return hit.has;
     const me = await botApi(token, "getMe").catch(() => null);
@@ -68,7 +73,7 @@ module.exports = function tips({ sql, chat, botApi, open }) {
     const [{ id }] = await sql`insert into tg_tips (account_id, user_id, kind, stars, label, sent_by, sent_by_name, token, usd)
       values (${acc}, ${uid}, 'page', ${starsOf(usd)}, 'Pourboire', ${by?.id ?? null}, ${by?.name ?? null}, ${tok}, ${usd}) returning id`;
     try {
-      const url = a?.bot_username && (await hasMiniApp(token))
+      const url = a?.bot_username && (await hasMiniApp(token, acc))
         ? `https://t.me/${a.bot_username}?startapp=${tok}`
         : `${(process.env.PUBLIC_URL || "https://mellocrm.fun").replace(/\/$/, "")}/p?t=${tok}`;
       const html = (text ? esc(text) + "\n\n" : "") + `<a href="${esc(url)}">💝 Faire un pourboire</a>`;

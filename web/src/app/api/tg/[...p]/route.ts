@@ -56,7 +56,7 @@ function rightFor(method: string, p: string[], body?: Record<string, unknown>): 
   if (p[0] === "scripts" && /^\d+$/.test(p[1] || "")) return method === "GET" ? ["content.scripts", "content.scripts.edit"] : ["content.scripts.edit"];
   if (p[0] === "accounts" && /^\d+$/.test(p[1] || "") && method === "POST") {
     if (p[2] === "rename") return ["admin.accounts", "admin.rename"];
-    if (p[2] === "bot" || p[2] === "unbot") return ["model.bot"];
+    if (p[2] === "bot" || p[2] === "unbot" || p[2] === "tipapp") return ["model.bot"];
     if (["restart", "ip", "remove"].includes(p[2])) return ["admin.accounts"];
     if (p[2] === "sheet") return ["model.sheet", "admin.accounts"];
     if (p[2] === "refresh") return ["model.resync", "admin.accounts"];

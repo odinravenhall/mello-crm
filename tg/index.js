@@ -631,7 +631,7 @@ function modelsOf(req) {
 async function list(models = null) {
   return sql`select a.id, a.name, a.phone, a.tg_id, a.username, a.first_name, a.premium, a.status, a.error,
     a.fans, a.unread, a.stars, a.stats_at, a.sheet, a.avatar is not null as has_avatar,
-    a.bot_username, a.bot_name, a.bot_business, a.bc_id, a.bc_enabled, a.bc_can_reply, a.created_at, a.connected_at,
+    a.bot_username, a.bot_name, a.bot_business, a.bc_id, a.bc_enabled, a.bc_can_reply, a.tip_app, a.created_at, a.connected_at,
     a.oc_creator_id, a.oc_creator_name, a.oc_state, exists(select 1 from tg_voices v where v.account_id = a.id) as has_voice,
     (select count(*)::int from tg_messages m where m.account_id = a.id and m.out and m.date > now() - interval '1 hour') as sent_1h,
     p.id as proxy_id, p.country as proxy_country, p.label as proxy_label
@@ -1029,10 +1029,14 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { ok: true, proxy: { id: px.id, country: px.country } });
       }
       if (p[2] === "bot") return send(res, 200, await linkBot(id, b.token));
+      if (p[2] === "tipapp") {
+        await sql`update tg_accounts set tip_app = ${!!b.on} where id = ${id}`;
+        return send(res, 200, { ok: true });
+      }
       if (p[2] === "unbot") {
         stopBot(id);
         await sql`update tg_accounts set bot_token_enc = null, bot_id = null, bot_username = null, bot_name = null,
-          bot_business = false, bc_id = null, bc_enabled = false, bc_can_reply = false where id = ${id}`;
+          bot_business = false, bc_id = null, bc_enabled = false, bc_can_reply = false, tip_app = false where id = ${id}`;
         return send(res, 200, { ok: true });
       }
       if (p[2] === "remove") {
