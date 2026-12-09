@@ -1,0 +1,42 @@
+# Mello CRM sur le VPS de Lyon. Caddy (installé sur la machine) envoie mellocrm.fun vers 127.0.0.1:3500.
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mello
+      POSTGRES_USER: mello
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mello -d mello"]
+      interval: 5s
+      retries: 20
+
+  # Sessions Telegram des modèles (une par compte, derrière son proxy) et bots PPV.
+  # Pas de port ouvert : seul le site lui parle, avec la clé SECRET_KEY.
+  tg:
+    build: ./tg
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://mello:${DB_PASSWORD}@db:5432/mello
+    volumes:
+      - ./data/tg:/data
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://mello:${DB_PASSWORD}@db:5432/mello
+      TG_URL: http://tg:4000
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3500:3000"

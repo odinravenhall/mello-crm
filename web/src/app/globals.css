@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+/* Mello — DA « Signal » (choisie le 08/12/2026) : noir, vert citron, coins carrés, chiffres en police machine.
+   Les couleurs et les classes de l'interface sont dans ui/signal.css ; ici, la base Tailwind. */
+@theme {
+  --color-bg: #0b0d0c;
+  --color-card: #161a18;
+  --color-card-2: #1c2220;
+  --color-line: #1f2522;
+  --color-input: #2d3531;
+  --color-fg: #eaf2ec;
+  --color-muted: #8e9a94;
+  --color-primary: #b6f36a;
+  --font-sans: var(--font-sg), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-sg-mono), ui-monospace, monospace;
+  /* Coins carrés partout : les arrondis de Tailwind sont resserrés. */
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 5px;
+  --radius-xl: 6px;
+  --radius-2xl: 8px;
+  --radius-3xl: 10px;
+}
+
+@layer base {
+  * {
+    @apply border-line;
+  }
+  html {
+    color-scheme: dark;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+  html,
+  body {
+    max-width: 100%;
+    overflow-x: clip;
+  }
+  body {
+    @apply bg-bg text-fg antialiased;
+    font-family: var(--font-sans);
+  }
+  /* Protection des médias : pas de glisser, pas d'appui long « enregistrer l'image », pas de sélection. */
+  img,
+  video {
+    -webkit-user-drag: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  /* Téléphone : iOS zoome sur tout champ < 16 px → champs à 16 px, pas de surbrillance au toucher. */
+  @media (max-width: 767px) {
+    input,
+    textarea,
+    select {
+      font-size: 16px !important;
+    }
+    * {
+      -webkit-tap-highlight-color: transparent;
+    }
+  }
+  .grid > * {
+    min-width: 0;
+  }
+  img,
+  svg,
+  video,
+  canvas {
+    max-width: 100%;
+  }
+  ::selection {
+    background: rgb(var(--sg-acc-rgb) / 0.35);
+    color: #fff;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #2d3531;
+    border-radius: 2px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #3d4742;
+  }
+  select option,
+  select optgroup {
+    background-color: var(--color-card-2);
+    color: var(--color-fg);
+  }
+  input[type="checkbox"],
+  input[type="radio"],
+  input[type="range"],
+  progress {
+    accent-color: var(--color-primary);
+  }
+}

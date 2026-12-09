@@ -1,0 +1,21 @@
+# Secrets et données : seulement sur le VPS, jamais sur GitHub
+.env
+.env.*
+!.env.example
+data/
+backups/
+*.db
+*.db-*
+session*.json
+# Dépendances / builds
+node_modules/
+.next/
+apercu-local/
+deno.lock
+*.tsbuildinfo
+next-env.d.ts
+# Divers
+.DS_Store
+._*
+*.tgz
+.claude/worktrees/

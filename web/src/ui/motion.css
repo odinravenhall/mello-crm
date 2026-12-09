@@ -1,0 +1,109 @@
+/* Mello — le mouvement de Moby (relevé le 08/12/2026 dans sa feuille de style) : mêmes durées, mêmes courbes.
+   Faisceau du menu, cartes qui arrivent en cascade, fenêtres qui apparaissent, panneaux qui glissent, points qui pulsent,
+   survols qui soulèvent les cartes. Tout se coupe si l'appareil demande moins d'animations. */
+
+@keyframes mv-sheet { 0% { opacity: 0; transform: translateY(18px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes mv-fade { 0% { opacity: 0; } to { opacity: 1; } }
+@keyframes mv-pop { 0% { opacity: 0; transform: translateY(6px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes mv-tuile { 0% { opacity: 0; transform: translateY(12px) scale(0.97); } to { opacity: 1; transform: none; } }
+@keyframes mv-feuille { 0% { opacity: 0; transform: translateX(32px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes mv-page { 0% { opacity: 0; transform: translateY(8px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes mv-mots { 0% { opacity: 0; transform: scale(0.86) translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes mv-ping { 75%, to { transform: scale(2); opacity: 0; } }
+@keyframes mv-respire { 0% { box-shadow: 0 0 0 0 rgb(48 209 88 / 0.6); } 70% { box-shadow: 0 0 0 6px rgb(48 209 88 / 0); } to { box-shadow: 0 0 0 0 rgb(48 209 88 / 0); } }
+@keyframes mv-sonne { 0% { box-shadow: 0 0 0 0 rgb(48 209 88 / 0.55); } 70% { box-shadow: 0 0 0 12px rgb(48 209 88 / 0); } to { box-shadow: 0 0 0 0 rgb(48 209 88 / 0); } }
+@keyframes mv-typing { 0%, 60%, to { transform: none; opacity: 0.35; } 30% { transform: translateY(-3px); opacity: 1; } }
+@keyframes mv-eclat { 0% { transform: translateX(-120%) skewX(-18deg); } to { transform: translateX(420%) skewX(-18deg); } }
+@keyframes mv-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes mv-holo { to { transform: rotate(1turn); } }
+@keyframes mv-toast-in { 0% { opacity: 0; transform: translateX(28px) scale(0.98); } to { opacity: 1; transform: none; } }
+
+/* ——— Le faisceau du menu : un trait lumineux qui glisse jusqu'à la page ouverte ——— */
+.sg-nav { position: relative; }
+.mv-fil { position: absolute; top: 0; bottom: 0; left: 9px; width: 1px; pointer-events: none; background: rgb(var(--sg-ink) / 0.08); }
+.mv-trait, .mv-lueur { position: absolute; pointer-events: none; transition: top 0.34s cubic-bezier(0.2, 0.8, 0.2, 1), height 0.2s, opacity 0.2s; }
+.mv-trait { left: 8px; width: 3px; border-radius: 999px; z-index: 2;
+  background: linear-gradient(rgb(213 228 255), rgb(74 134 255) 55%, rgb(36 82 230));
+  box-shadow: 0 0 16px 3px rgb(74 134 255 / 0.9), 0 0 2px 0 #fff; }
+.mv-lueur { left: 10px; right: 0; z-index: 0; background: radial-gradient(230px 36px at 0 50%, rgb(74 134 255 / 0.38), transparent 100%); }
+.sg[data-amb="clair"] .mv-trait { background: linear-gradient(180deg, var(--sg-acc-soft), var(--sg-acc)); box-shadow: 0 0 10px 1px rgb(var(--sg-acc-rgb) / 0.45); }
+.sg[data-amb="clair"] .mv-lueur { background: radial-gradient(230px 36px at 0 50%, rgb(var(--sg-acc-rgb) / 0.14), transparent 100%); }
+.mv-horizon { height: 1px; margin: 10px 2px 12px; flex-shrink: 0; background: linear-gradient(90deg, rgb(var(--sg-acc-rgb) / 0.6), rgb(var(--sg-acc-rgb) / 0.1) 55%, transparent); }
+/* L'ancien repère fixe laisse la place au faisceau. */
+.sg[data-da="moby"] .sg-nav[data-beam="true"] .sg-top[data-on="true"]::before,
+.sg[data-da="moby"] .sg-nav[data-beam="true"] .sg-sub[data-on="true"]::before { display: none; }
+.sg[data-da="moby"] .sg-nav[data-beam="true"] .sg-top[data-on="true"],
+.sg[data-da="moby"] .sg-nav[data-beam="true"] .sg-sub[data-on="true"] { background: transparent; }
+.sg-nav .sg-top, .sg-nav .sg-sub, .sg-nav .sg-group { position: relative; z-index: 1; transition: color 0.15s, background-color 0.15s; }
+
+/* ——— Pages : chaque écran arrive en douceur, ses cartes en cascade ——— */
+.mv-page { animation: mv-page 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.sg-card, .mv-tile { animation: mv-tuile 0.5s cubic-bezier(0.2, 0.9, 0.25, 1.1) backwards; }
+:is(.sg-card, .mv-tile):nth-child(2) { animation-delay: 0.04s; }
+:is(.sg-card, .mv-tile):nth-child(3) { animation-delay: 0.08s; }
+:is(.sg-card, .mv-tile):nth-child(4) { animation-delay: 0.12s; }
+:is(.sg-card, .mv-tile):nth-child(5) { animation-delay: 0.16s; }
+:is(.sg-card, .mv-tile):nth-child(6) { animation-delay: 0.2s; }
+:is(.sg-card, .mv-tile):nth-child(7) { animation-delay: 0.24s; }
+:is(.sg-card, .mv-tile):nth-child(8) { animation-delay: 0.28s; }
+:is(.sg-card, .mv-tile):nth-child(n+9) { animation-delay: 0.32s; }
+
+/* ——— Fenêtres et panneaux ——— */
+.sg .fixed.inset-0.z-50 { animation: mv-fade 0.12s ease-out both; }
+.sg .fixed.inset-0.z-50.place-items-center > div:first-child,
+.sg .fixed.inset-0.z-50.items-center > div:first-child { animation: mv-sheet 0.22s cubic-bezier(0.2, 0.9, 0.25, 1.1) both; }
+.mv-sheet { animation: mv-sheet 0.22s cubic-bezier(0.2, 0.9, 0.25, 1.1) both; }
+.mv-feuille { animation: mv-feuille 0.42s cubic-bezier(0.2, 0.9, 0.25, 1.05) backwards; }
+.mv-pop { animation: mv-pop 0.16s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.mv-fade { animation: mv-fade 0.12s ease-out both; }
+.mv-mots { animation: mv-mots 0.38s cubic-bezier(0.2, 1.3, 0.4, 1) both; }
+.mv-toast { animation: mv-toast-in 0.35s cubic-bezier(0.16, 1, 0.3, 1) both; }
+
+/* ——— Ce qui vit : points « en direct », en ligne, appel qui sonne, « écrit… » ——— */
+.mv-live { position: relative; display: inline-block; width: 8px; height: 8px; border-radius: 999px; background: #30d158; }
+.mv-live::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: inherit; animation: mv-ping 1s cubic-bezier(0, 0, 0.2, 1) infinite; }
+.mv-respire { animation: mv-respire 1.6s infinite; }
+.mv-sonne { animation: mv-sonne 1.4s ease-out infinite; }
+.mv-typing > i { display: inline-block; width: 4px; height: 4px; margin: 0 1px; border-radius: 999px; background: currentColor; animation: mv-typing 1.1s ease-in-out infinite; }
+.mv-typing > i:nth-child(2) { animation-delay: 0.15s; }
+.mv-typing > i:nth-child(3) { animation-delay: 0.3s; }
+/* Reflet qui passe une fois sur une carte importante. */
+.mv-eclat { position: relative; overflow: hidden; }
+.mv-eclat::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 30%; pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.07), transparent); animation: mv-eclat 1.3s cubic-bezier(0.2, 0.8, 0.2, 1) 0.25s both; }
+
+/* ——— Survols ——— */
+.mv-tile { transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s; }
+.mv-tile:hover { transform: translateY(-4px); border-color: rgb(var(--sg-acc-rgb) / 0.5) !important; box-shadow: 0 22px 44px -24px rgb(0 0 0 / 0.5), 0 0 0 1px rgb(var(--sg-acc-rgb) / 0.35); }
+.mv-tile .mv-arrow { transition: background-color 0.2s, color 0.2s, transform 0.2s; }
+.mv-tile:hover .mv-arrow { background: var(--sg-acc-hover) !important; color: #fff !important; transform: translateX(2px); }
+.mv-lift { transition: transform 0.2s, box-shadow 0.2s; }
+.mv-lift:hover { transform: translateY(-2px); box-shadow: 0 18px 40px -24px rgb(0 0 0 / 0.6); }
+.sg .sg-icon-btn { transition: background-color 0.15s, color 0.15s, transform 0.15s; }
+.sg .sq-btn { transition: background-color 0.15s, box-shadow 0.15s, transform 0.15s; }
+.sg .sq-btn:active:not(:disabled) { transform: scale(0.98); }
+.sg tbody tr { transition: background-color 0.12s; }
+.sg tbody tr:hover { background: rgb(var(--sg-acc-rgb) / 0.035); }
+
+
+/* ——— Courbes qui se dessinent (cases de Tracking) ——— */
+.mv-draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: mv-draw 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) 0.15s forwards; }
+
+/* ——— Wallet : la carte holographique (reflet qui tourne + légère inclinaison au survol) ——— */
+.mv-holo-card { transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1); transform: perspective(900px) rotateX(0) rotateY(0); }
+.mv-holo-card:hover { transform: perspective(900px) rotateX(4deg) rotateY(-6deg) translateY(-3px); }
+.mv-holo-shine { position: absolute; inset: -60%; pointer-events: none; mix-blend-mode: overlay; opacity: 0.55;
+  background: conic-gradient(from 0deg, transparent 0 20%, rgb(255 255 255 / 0.55) 28%, transparent 36% 62%, rgb(160 220 255 / 0.5) 70%, transparent 78%);
+  animation: mv-holo 9s linear infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .mv-page, .sg-card, .mv-tile, .mv-sheet, .mv-feuille, .mv-pop, .mv-fade, .mv-mots, .mv-toast, .mv-live::after, .mv-respire, .mv-sonne, .mv-typing > i, .mv-eclat::after, .mv-holo-shine, .mv-draw,
+  .sg .fixed.inset-0.z-50, .sg .fixed.inset-0.z-50 > div:first-child { animation: none !important; }
+  .mv-trait, .mv-lueur { transition: none; }
+  .mv-draw { stroke-dashoffset: 0; }
+  .mv-tile:hover, .mv-lift:hover, .mv-holo-card:hover { transform: none; }
+}
+
+/* Le menu laisse la place au fil à gauche, comme Moby. */
+.sg-nav[data-beam="true"] { padding-left: 14px; }
+.sg[data-da="moby"] .sg-nav[data-beam="true"] .sg-subs > div { border-left-color: transparent; }
