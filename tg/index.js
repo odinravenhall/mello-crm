@@ -708,21 +708,18 @@ const server = http.createServer(async (req, res) => {
       const accIn = Number(b.acc || p[2]) || null;
       if (accIn && seen && !seen.includes(accIn)) return send(res, 403, { error: "Cette modèle ne t’est pas attribuée" });
       if (req.method === "GET" && p[1] === "status") {
-        const st = await integr.ocStatus();
+        const st = await integr.ocStatus(accIn);
         return send(res, 200, { ...st, accounts: seen ? st.accounts.filter((a) => seen.includes(a.id)) : st.accounts });
       }
-      if (req.method === "GET" && p[1] === "creators") return send(res, 200, { creators: await integr.ocCreators() });
+      // acc donné = le compte OnlyChat propre à cette modèle ; sans acc = celui de l'agence.
+      if (req.method === "GET" && p[1] === "creators") return send(res, 200, { creators: await integr.ocCreators(accIn) });
       if (req.method === "GET" && p[1] === "scripts" && accIn) return send(res, 200, await integr.ocScripts(accIn));
-      if (req.method === "POST" && p[1] === "key") return send(res, 200, await integr.ocSetKey(b.key));
+      if (req.method === "POST" && p[1] === "key") return send(res, 200, await integr.ocSetKey(b.key, accIn));
       if (req.method === "POST" && p[1] === "oauth") return send(res, 200, await integr.ocSetOAuth(b));
-      if (req.method === "POST" && p[1] === "session" && !p[2]) return send(res, 200, await integr.ocSessionLogin(b));
-      if (req.method === "POST" && p[1] === "session" && p[2] === "poll") return send(res, 200, await integr.ocSessionPoll(b.ticket));
-      if (req.method === "POST" && p[1] === "session" && p[2] === "code") return send(res, 200, await integr.ocSessionCode(b.ticket, b.link));
-      if (req.method === "POST" && p[1] === "session" && p[2] === "logout") return send(res, 200, await integr.ocSessionLogout());
-      if (req.method === "POST" && p[1] === "session" && !p[2]) return send(res, 200, await integr.ocSessionLogin(b));
-      if (req.method === "POST" && p[1] === "session" && p[2] === "poll") return send(res, 200, await integr.ocSessionPoll(b.ticket));
-      if (req.method === "POST" && p[1] === "session" && p[2] === "code") return send(res, 200, await integr.ocSessionCode(b.ticket, b.link));
-      if (req.method === "POST" && p[1] === "session" && p[2] === "logout") return send(res, 200, await integr.ocSessionLogout());
+      if (req.method === "POST" && p[1] === "session" && !p[2]) return send(res, 200, await integr.ocSessionLogin(b, accIn));
+      if (req.method === "POST" && p[1] === "session" && p[2] === "poll") return send(res, 200, await integr.ocSessionPoll(b.ticket, accIn));
+      if (req.method === "POST" && p[1] === "session" && p[2] === "code") return send(res, 200, await integr.ocSessionCode(b.ticket, b.link, accIn));
+      if (req.method === "POST" && p[1] === "session" && p[2] === "logout") return send(res, 200, await integr.ocSessionLogout(accIn));
       if (req.method === "POST" && p[1] === "link" && accIn) return send(res, 200, await integr.ocLink(accIn, b.creator));
       if (req.method === "POST" && p[1] === "sync" && accIn) return send(res, 200, await integr.ocSync(accIn));
       if (req.method === "POST" && p[1] === "import" && accIn) return send(res, 200, await integr.ocImport(accIn, b.ids, byOf(req)));

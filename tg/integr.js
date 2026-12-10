@@ -18,6 +18,7 @@ const SCHEMA = `
 alter table tg_accounts add column if not exists oc_creator_id text;
 alter table tg_accounts add column if not exists oc_creator_name text;
 alter table tg_accounts add column if not exists oc_state jsonb;
+alter table tg_accounts add column if not exists oc_conn text;
 alter table tg_fans add column if not exists oc_fan_id text;
 alter table tg_fans add column if not exists oc_ai boolean;
 alter table tg_fans add column if not exists oc_spent_usd numeric;
@@ -117,14 +118,55 @@ module.exports = function integr({ sql, chat, seal, open, vault, scripts }) {
   // Seulement ces fonctions : lire, et couper / rallumer l'IA d'un fan. Jamais d'envoi de message par OnlyChat depuis Mello.
   const OC_URL = process.env.ONLYCHAT_URL || "https://mcp.only-chat.ai/mcp";
   const OC_ALLOWED = new Set(["get_organization", "list_creators", "get_creator", "get_ai_status", "list_fans", "toggle_fan_ai", "get_stats", "list_scripts", "get_script", "list_script_folders", "get_media_batch"]);
-  // Connexion au compte OnlyChat (OAuth, « Se connecter avec OnlyChat ») : accès + renouvellement gardés chiffrés,
-  // renouvelés tout seuls avant expiration. Sinon, l'ancienne clé API collée à la main.
+  // Connexion OnlyChat (10/12/2026) : chaque modèle peut avoir SON compte OnlyChat (tg_accounts.oc_conn, chiffré),
+  // sinon elle utilise celui de l'agence (settings « secrets »). Une connexion = { session } (e-mail/mot de passe via le
+  // service oc, profil navigateur propre à la modèle) ou { oauth } (« Se connecter avec OnlyChat ») ou { key } (clé API).
   const OC_TOKEN = "https://api.app.only-chat.ai/oauth/token";
-  async function ocOAuth() {
-    const raw = await keyOf("onlychat_oauth");
-    try { return raw ? JSON.parse(raw) : null; } catch { return null; }
+  const OC_SVC = process.env.OC_URL || "http://oc:3600";
+  const parse = (raw) => { try { return raw ? JSON.parse(raw) : null; } catch { return null; } };
+  async function ocOAuth() { return parse(await keyOf("onlychat_oauth")); }
+  async function ocSessionCfg() { return parse(await keyOf("onlychat_session")); }
+  async function agencyConn() {
+    const session = await ocSessionCfg();
+    if (session) { const [o] = await sql`select value from settings where key = 'onlychat_org'`; return { acc: null, own: false, session, orgId: o?.value?.id || null }; }
+    const oauth = await ocOAuth();
+    if (oauth) return { acc: null, own: false, oauth };
+    const key = await keyOf("onlychat");
+    return key ? { acc: null, own: false, key } : null;
   }
-  async function ocRefresh(t) {
+  async function ownConn(acc) {
+    if (!acc) return null;
+    const [r] = await sql`select oc_conn from tg_accounts where id = ${acc}`;
+    if (!r?.oc_conn) return null;
+    let c = null;
+    try { c = JSON.parse(open(r.oc_conn)); } catch {}
+    return c ? { ...c, acc, own: true } : null;
+  }
+  const connOf = async (acc) => (await ownConn(acc)) || (await agencyConn());
+  // Enregistre une connexion modifiée (jeton renouvelé, organisation trouvée…) là d'où elle vient.
+  async function connSave(c) {
+    if (c.own) {
+      const { session, oauth, key, orgId, org } = c;
+      await sql`update tg_accounts set oc_conn = ${seal(JSON.stringify({ session, oauth, key, orgId, org }))} where id = ${c.acc}`;
+    } else if (c.oauth) await storeKey("onlychat_oauth", JSON.stringify(c.oauth));
+    else if (c.session) {
+      await storeKey("onlychat_session", JSON.stringify(c.session));
+      if (c.orgId) await sql`insert into settings (key, value) values ('onlychat_org', ${sql.json({ id: c.orgId, name: c.org || null })}) on conflict (key) do update set value = excluded.value`;
+    }
+  }
+  // Changer de compte OnlyChat pour une modèle : sa liaison à une modèle OnlyChat ne vaut plus.
+  async function unlinkModel(acc) {
+    await sql`update tg_accounts set oc_creator_id = null, oc_creator_name = null, oc_state = null where id = ${acc}`;
+    await sql`update tg_fans set oc_fan_id = null, oc_ai = null, oc_spent_usd = null, oc_at = null where account_id = ${acc}`;
+  }
+  async function setOwn(acc, conn) {
+    await sql`update tg_accounts set oc_conn = ${conn ? seal(JSON.stringify(conn)) : null} where id = ${acc}`;
+    await unlinkModel(acc);
+  }
+
+  const refreshing = new Map();
+  async function ocRefresh(c) {
+    const t = c.oauth;
     if (!t?.refresh || !t.client) throw new Error("La connexion OnlyChat a expiré : reconnecte-toi (Gestion → Comptes → OnlyChat).");
     const r = await fetch(OC_TOKEN, {
       method: "POST", signal: AbortSignal.timeout(20_000), headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
@@ -132,164 +174,155 @@ module.exports = function integr({ sql, chat, seal, open, vault, scripts }) {
     });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.access_token) throw new Error("La connexion OnlyChat a expiré ou a été révoquée : reconnecte-toi (Gestion → Comptes → OnlyChat).");
-    const n = { ...t, access: j.access_token, refresh: j.refresh_token || t.refresh, exp: j.expires_in ? Date.now() + j.expires_in * 1000 : null };
-    await storeKey("onlychat_oauth", JSON.stringify(n));
-    return n;
+    c.oauth = { ...t, access: j.access_token, refresh: j.refresh_token || t.refresh, exp: j.expires_in ? Date.now() + j.expires_in * 1000 : null };
+    await connSave(c);
+    return c.oauth;
   }
-  let refreshing = null;
-  async function ocToken(force) {
-    let t = await ocOAuth();
-    if (t) {
-      if (force || (t.exp && t.exp - 120_000 < Date.now())) t = await (refreshing ||= ocRefresh(t).finally(() => { refreshing = null; }));
-      return { k: t.access, oauth: true };
+  async function tokenOf(c, force) {
+    if (c.key) return { k: c.key, oauth: false };
+    let t = c.oauth;
+    if (force || (t.exp && t.exp - 120_000 < Date.now())) {
+      const id = c.acc || "agence";
+      if (!refreshing.has(id)) refreshing.set(id, ocRefresh(c).finally(() => refreshing.delete(id)));
+      t = await refreshing.get(id);
     }
-    const k = await keyOf("onlychat");
-    return k ? { k, oauth: false } : null;
+    return { k: t.access, oauth: true };
   }
+
   // ---------- OnlyChat par e-mail / mot de passe (service oc) ----------
-  // La session vit dans le conteneur oc (profil navigateur + proxy dédié). Mello ne garde que le nom du profil.
-  const OC_SVC = process.env.OC_URL || "http://oc:3600";
-  async function ocSessionCfg() {
-    const raw = await keyOf("onlychat_session");
-    try { return raw ? JSON.parse(raw) : null; } catch { return null; }
-  }
-  async function ocSessionSave(cfg) {
-    if (cfg) await storeKey("onlychat_session", JSON.stringify(cfg));
-    else await storeKey("onlychat_session", null);
-  }
-  let orgId = null;
-  async function ocOrg(force) {
-    if (orgId) return orgId;
-    const [r] = await sql`select value from settings where key = 'onlychat_org'`;
-    if (r?.value?.id) return (orgId = r.value.id);
-    if (!force) return null;
-    const org = await ocSessionCall("/organization/me");
-    if (!org?.id) return null;
-    orgId = org.id;
-    await sql`insert into settings (key, value) values ('onlychat_org', ${sql.json({ id: org.id, name: org.name })}) on conflict (key) do update set value = excluded.value`;
-    return orgId;
-  }
-  async function ocSvc(path, method = "POST", payload) {
-    const cfg = await ocSessionCfg();
-    if (!cfg) throw new Error("OnlyChat n’est pas relié (Gestion → Comptes → OnlyChat)");
+  // La session vit dans le conteneur oc (profil navigateur + proxy). Mello ne garde que le nom du profil.
+  async function ocSvc(path, method, payload, session) {
+    if (!session) throw new Error("OnlyChat n’est pas relié (Gestion → Comptes → OnlyChat)");
     const opts = { method, signal: AbortSignal.timeout(180_000), headers: {} };
     if (method === "POST") {
       opts.headers["content-type"] = "application/json";
-      opts.body = JSON.stringify({ account: cfg.account, proxy: cfg.proxy, ...payload });
+      opts.body = JSON.stringify({ account: session.account, proxy: session.proxy, ...payload });
     }
     const r = await fetch(OC_SVC + path, opts);
     const j = await r.json().catch(() => ({}));
     if (r.status >= 400) throw new Error(j.error || "Service OnlyChat : " + r.status);
     return j;
   }
-  async function ocSessionCall(path, method = "GET", payload) {
-    const j = await ocSvc("/call", "POST", { path, method, body: payload });
+  async function ocSessionCall(c, path, method = "GET", payload) {
+    const j = await ocSvc("/call", "POST", { path, method, body: payload }, c.session);
     if (j.status === 401 || j.status === 403) throw new Error("Session OnlyChat expirée : reconnecte-toi (Gestion → Comptes → OnlyChat)");
     if (j.status >= 400) throw new Error("OnlyChat répond " + j.status);
     try { return JSON.parse(j.body); } catch { return {}; }
   }
-  async function ocSession(name, args = {}) {
-    const o = await ocOrg(true);
+  async function ocOrg(c) {
+    if (c.orgId) return c.orgId;
+    const org = await ocSessionCall(c, "/organization/me");
+    if (!org?.id) return null;
+    c.orgId = org.id; c.org = org.name || null;
+    await connSave(c);
+    return c.orgId;
+  }
+  async function ocSession(c, name, args = {}) {
+    const o = await ocOrg(c);
     if (!o) throw new Error("Organisation OnlyChat inconnue : relance la connexion");
+    const call = (p, m, b) => ocSessionCall(c, p, m, b);
     const q = (x) => "?organizationId=" + o + (x ? "&" + x : "");
     const cid = args.creatorId ? String(args.creatorId) : null;
     const base = cid ? "/telegram-bridge/creator/" + encodeURIComponent(cid) : null;
     switch (name) {
       case "get_organization": {
-        const org = await ocSessionCall("/organization/me");
+        const org = await call("/organization/me");
         return { organization: { name: org.name, balance: org.balance } };
       }
       case "list_creators": {
-        const r = await ocSessionCall("/telegram-bridge/creator" + q("pageIndex=0&pageSize=" + (args.pageSize || 100) + "&search=" + encodeURIComponent(args.search || "")));
+        const r = await call("/telegram-bridge/creator" + q("pageIndex=0&pageSize=" + (args.pageSize || 100) + "&search=" + encodeURIComponent(args.search || "")));
         return { telegram: arr(r) };
       }
-      case "get_creator": {
-        const c = await ocSessionCall(base + q());
-        return { creator: c };
-      }
+      case "get_creator": return { creator: await call(base + q()) };
       case "get_ai_status": {
-        const c = await ocSessionCall(base + q());
-        return { aiEnabled: c.aiEnabled ?? null, scheduleEnabled: c.scheduleEnabled ?? null };
+        const cr = await call(base + q());
+        return { aiEnabled: cr.aiEnabled ?? null, scheduleEnabled: cr.scheduleEnabled ?? null };
       }
       case "list_fans": {
-        const r = await ocSessionCall(base + "/follows" + q("pageIndex=" + (args.pageIndex || 0) + "&pageSize=" + (args.pageSize || 100) + "&search=" + encodeURIComponent(args.search || "")));
+        const r = await call(base + "/follows" + q("pageIndex=" + (args.pageIndex || 0) + "&pageSize=" + (args.pageSize || 100) + "&search=" + encodeURIComponent(args.search || "")));
         return { data: arr(r) };
       }
       case "toggle_fan_ai":
-        return await ocSessionCall(base + "/follows/" + encodeURIComponent(String(args.fanId)) + "/toggle-ai" + q("aiEnabled=" + (args.aiEnabled ? "true" : "false")), "PATCH");
+        return await call(base + "/follows/" + encodeURIComponent(String(args.fanId)) + "/toggle-ai" + q("aiEnabled=" + (args.aiEnabled ? "true" : "false")), "PATCH");
       case "get_stats": {
         const ids = (args.creatorIds || []).join(",");
         const from = new Date(args.startDate || Date.now() - 30 * 86400e3).toISOString();
         const to = new Date(args.endDate || Date.now()).toISOString();
-        return await ocSessionCall("/telegram-bridge/stats" + q("creatorIds=" + encodeURIComponent(ids) + "&startDate=" + encodeURIComponent(from) + "&endDate=" + encodeURIComponent(to) + "&timezone=Europe%2FParis"));
+        return await call("/telegram-bridge/stats" + q("creatorIds=" + encodeURIComponent(ids) + "&startDate=" + encodeURIComponent(from) + "&endDate=" + encodeURIComponent(to) + "&timezone=Europe%2FParis"));
       }
-      case "list_scripts": {
-        const r = await ocSessionCall(base + "/scripts" + q("pageIndex=0&pageSize=500&search=&sort=createdAt&sortDirection=desc"));
-        return { data: arr(r) };
-      }
+      case "list_scripts":
+        return { data: arr(await call(base + "/scripts" + q("pageIndex=0&pageSize=500&search=&sort=createdAt&sortDirection=desc"))) };
       case "get_script": {
-        const r = await ocSessionCall(base + "/scripts" + q("pageIndex=0&pageSize=500&search=&sort=createdAt&sortDirection=desc"));
+        const r = await call(base + "/scripts" + q("pageIndex=0&pageSize=500&search=&sort=createdAt&sortDirection=desc"));
         return { script: arr(r).find((x) => String(x.id) === String(args.scriptId)) || null };
       }
       case "list_script_folders":
-        return { data: arr(await ocSessionCall(base + "/script-folders" + q())) };
+        return { data: arr(await call(base + "/script-folders" + q())) };
       case "get_media_batch": {
         const ids = (args.mediaIds || args.ids || []).map((i) => encodeURIComponent(i)).join(",");
-        return await ocSessionCall(base + "/media" + q("ids=" + ids));
+        return await call(base + "/media" + q("ids=" + ids));
       }
       default:
         throw new Error("Outil non traduit en mode session : " + name);
     }
   }
-  async function ocSessionLogin(b) {
+  // acc donné = le compte OnlyChat de cette modèle (profil navigateur « m<acc> ») ; sinon celui de l'agence.
+  async function ocSessionLogin(b, acc) {
     const email = String(b.email || "").trim();
     const password = String(b.password || "");
     if (!email || !password) throw new Error("E-mail et mot de passe requis");
-    const cfg = { account: String(b.account || "test1"), proxy: String(b.proxy || ""), email, at: new Date().toISOString() };
-    await ocSessionSave(cfg);
-    const { ticket } = await ocSvc("/login", "POST", { email, password });
+    const session = { account: acc ? "m" + acc : String(b.account || "test1"), proxy: String(b.proxy || ""), email, at: new Date().toISOString() };
+    if (acc) await setOwn(acc, { session });
+    else { await storeKey("onlychat_session", JSON.stringify(session)); await sql`delete from settings where key = 'onlychat_org'`; }
+    const { ticket } = await ocSvc("/login", "POST", { email, password }, session);
     return { ticket };
   }
-  async function ocSessionPoll(ticket) {
+  async function sessionConn(acc) {
+    const c = acc ? await ownConn(acc) : await agencyConn();
+    if (!c?.session) throw new Error("Aucune connexion OnlyChat par e-mail en cours");
+    return c;
+  }
+  async function ocSessionPoll(ticket, acc) {
     if (!ticket) throw new Error("Ticket manquant");
-    const j = await ocSvc("/result?t=" + encodeURIComponent(ticket), "GET");
+    const c = await sessionConn(acc);
+    const j = await ocSvc("/result?t=" + encodeURIComponent(ticket), "GET", null, c.session);
     if (j.state === "error") throw new Error(j.error || "Connexion OnlyChat échouée");
     if (j.state === "done") {
       let org = null;
-      for (let i = 0; i < 8 && !org; i++) { org = await ocSessionCall("/organization/me").catch(() => null); if (!org) await new Promise((r) => setTimeout(r, 2500)); }
-      if (org?.id) {
-        orgId = org.id;
-        await sql`insert into settings (key, value) values ('onlychat_org', ${sql.json({ id: org.id, name: org.name })}) on conflict (key) do update set value = excluded.value`;
-      }
-      const cfg = await ocSessionCfg();
-      if (cfg) await ocSessionSave({ ...cfg, org: org?.name || null, ok: true });
+      for (let i = 0; i < 8 && !org; i++) { org = await ocSessionCall(c, "/organization/me").catch(() => null); if (!org) await new Promise((r) => setTimeout(r, 2500)); }
+      if (org?.id) { c.orgId = org.id; c.org = org.name || null; }
+      c.session = { ...c.session, org: org?.name || null, ok: true };
+      await connSave(c);
     }
     return { state: j.state, url: j.url, text: j.text, error: j.error };
   }
-  async function ocSessionCode(ticket, link) {
+  async function ocSessionCode(ticket, link, acc) {
     if (!ticket) throw new Error("Ticket manquant");
-    await ocSvc("/code", "POST", { t: ticket, link: String(link || "") });
+    const c = await sessionConn(acc);
+    await ocSvc("/code", "POST", { t: ticket, link: String(link || "") }, c.session);
     return { ok: true };
   }
-  async function ocSessionLogout() {
-    await ocSessionSave(null);
-    orgId = null;
+  // Déconnexion : une modèle qui avait son compte revient à celui de l'agence ; sans modèle, c'est celui de l'agence.
+  async function ocSessionLogout(acc) {
+    if (acc) { await setOwn(acc, null); return { ok: true }; }
+    await storeKey("onlychat_session", null);
     await sql`delete from settings where key = 'onlychat_org'`;
     return { ok: true };
   }
-  async function oc(name, args = {}, key, retried) {
+
+  // ctx : { acc } (connexion de la modèle, sinon de l'agence), { conn } (déjà lue) ou { key } (clé à essayer).
+  async function oc(name, args = {}, ctx = {}, retried) {
     if (!OC_ALLOWED.has(name)) throw new Error("Fonction OnlyChat non permise : " + name);
-    if (!key) { const s = await ocSessionCfg(); if (s) return ocSession(name, args); }
-    if (!key) { const s = await ocSessionCfg(); if (s) return ocSession(name, args); }
-    const tok = key ? { k: key, oauth: false } : await ocToken(retried);
-    if (!tok) throw new Error("OnlyChat n’est pas relié (Gestion → Comptes → OnlyChat → Se connecter).");
-    const k = tok.k;
+    const c = ctx.key ? { key: ctx.key, own: false, acc: null } : ctx.conn || (await connOf(ctx.acc));
+    if (!c) throw new Error("OnlyChat n’est pas relié (Gestion → Comptes → OnlyChat → Se connecter).");
+    if (c.session) return ocSession(c, name, args);
+    const tok = await tokenOf(c, retried);
     const r = await fetch(OC_URL, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(45_000),
-      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: "Bearer " + k },
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: "Bearer " + tok.k },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
     });
-    if ((r.status === 401 || r.status === 403) && tok.oauth && !retried) return oc(name, args, undefined, true);
+    if ((r.status === 401 || r.status === 403) && tok.oauth && !retried) return oc(name, args, { conn: c }, true);
     if (r.status === 401 || r.status === 403) throw new Error(tok.oauth ? "OnlyChat a coupé l’accès de Mello : reconnecte-toi" : "OnlyChat refuse la clé (révoquée ?)");
     if (!r.ok) throw new Error("OnlyChat répond " + r.status);
     let j;
@@ -301,51 +334,58 @@ module.exports = function integr({ sql, chat, seal, open, vault, scripts }) {
   }
   const arr = (x) => (Array.isArray(x) ? x : Array.isArray(x?.data) ? x.data : Array.isArray(x?.items) ? x.items : []);
 
-  // Retour de « Se connecter avec OnlyChat » (route du site /api/onlychat/callback).
+  // Retour de « Se connecter avec OnlyChat » (route du site /api/onlychat/callback) ; b.acc = pour cette modèle.
   async function ocSetOAuth(b) {
     const access = String(b?.access || "");
     if (!access) throw new Error("Accès OnlyChat manquant");
-    const org = await oc("get_organization", {}, access);
+    const org = await oc("get_organization", {}, { key: access });
     const x = org?.organization || org;
     const t = { access, refresh: b.refresh || null, client: String(b.clientId || ""), exp: b.expiresIn ? Date.now() + Number(b.expiresIn) * 1000 : null, org: x?.name || null, email: x?.ownerEmail || x?.email || null, at: new Date().toISOString() };
+    const acc = Number(b.acc) || null;
+    if (acc) { await setOwn(acc, { oauth: t }); return { ok: true, org: t.org }; }
     await storeKey("onlychat_oauth", JSON.stringify(t));
     await storeKey("onlychat", null);
     return { ok: true, org: t.org };
   }
-  async function ocSetKey(k) {
+  async function ocSetKey(k, acc) {
     k = String(k || "").trim();
+    if (acc) {
+      if (!k) { await setOwn(acc, null); return { ok: true }; }
+      const org = await oc("get_organization", {}, { key: k });
+      const name = org?.name || org?.organization?.name || null;
+      await setOwn(acc, { key: k, org: name });
+      return { ok: true, org: name };
+    }
     if (!k) { await storeKey("onlychat", null); await storeKey("onlychat_oauth", null); return { ok: true }; }
-    const org = await oc("get_organization", {}, k);
+    const org = await oc("get_organization", {}, { key: k });
     await storeKey("onlychat", k);
     return { ok: true, org: org?.name || org?.organization?.name || null };
   }
-  async function ocStatus() {
-    const ss = await ocSessionCfg();
-    const oa = await ocOAuth();
-    const has = !!ss || !!oa || !!(await keyOf("onlychat"));
+  // État vu depuis une modèle : son compte à elle (own) ou celui de l'agence, et si l'agence en a un.
+  async function ocStatus(acc) {
+    const own = await ownConn(acc);
+    const ag = await agencyConn();
+    const c = own || ag;
     let org = null, error = null;
-    if (has) {
+    if (c) {
       try {
-        const o = await oc("get_organization");
+        const o = await oc("get_organization", {}, { conn: c });
         const x = o?.organization || o;
         org = { name: x?.name ?? null, balance: x?.creditBalance ?? x?.balance ?? x?.credits ?? null };
       } catch (e) { error = e.message; }
     }
-    const accounts = await sql`select id, name, oc_creator_id, oc_creator_name, oc_state from tg_accounts where session_enc is not null order by created_at`;
-    return { hasKey: has, mode: ss ? "session" : oa ? "oauth" : has ? "key" : null, since: ss?.at || oa?.at || null, email: ss?.email || oa?.email || null, org, error, accounts };
+    const mode = !c ? null : c.session ? "session" : c.oauth ? "oauth" : "key";
+    const accounts = await sql`select id, name, oc_creator_id, oc_creator_name, oc_state, oc_conn is not null as oc_own from tg_accounts where session_enc is not null order by created_at`;
+    return { hasKey: !!c, own: !!own, agency: !!ag, mode, since: c?.session?.at || c?.oauth?.at || null, email: c?.session?.email || c?.oauth?.email || null, org, error, accounts };
   }
-  async function ocCreators() {
-    const r = await oc("list_creators", { platform: "telegram", pageSize: 100 });
+  async function ocCreators(acc) {
+    const r = await oc("list_creators", { platform: "telegram", pageSize: 100 }, { acc });
     return arr(r.telegram ?? r).map((c) => ({ id: String(c.id), name: c.name, ai: c.aiEnabled ?? c.aiStatus ?? null, sync: c.syncStatus ?? null, username: c.username ?? c.telegramUsername ?? null }));
   }
   async function ocLink(acc, creatorId) {
-    if (!creatorId) {
-      await sql`update tg_accounts set oc_creator_id = null, oc_creator_name = null, oc_state = null where id = ${acc}`;
-      await sql`update tg_fans set oc_fan_id = null, oc_ai = null, oc_spent_usd = null, oc_at = null where account_id = ${acc}`;
-      return { ok: true };
-    }
-    const c = (await ocCreators()).find((x) => x.id === String(creatorId));
-    if (!c) throw new Error("Cette modèle n’existe pas dans OnlyChat (Telegram)");
+    if (!creatorId) { await unlinkModel(acc); return { ok: true }; }
+    const c = (await ocCreators(acc)).find((x) => x.id === String(creatorId));
+    if (!c) throw new Error("Cette modèle n’existe pas dans ce compte OnlyChat (Telegram)");
     const [taken] = await sql`select name from tg_accounts where oc_creator_id = ${c.id} and id <> ${acc}`;
     if (taken) throw new Error("Déjà reliée à " + taken.name);
     await sql`update tg_accounts set oc_creator_id = ${c.id}, oc_creator_name = ${c.name}, oc_state = ${sql.json({ at: null, error: null })} where id = ${acc}`;
@@ -364,7 +404,7 @@ module.exports = function integr({ sql, chat, seal, open, vault, scripts }) {
     try {
       let n = 0, matched = 0;
       for (let p = 0; p < 10; p++) {
-        const page = arr(await oc("list_fans", { creatorId: cid, platform: "telegram", sort: "lastInteractionAt", sortDirection: "desc", pageSize: 100, pageIndex: p }));
+        const page = arr(await oc("list_fans", { creatorId: cid, platform: "telegram", sort: "lastInteractionAt", sortDirection: "desc", pageSize: 100, pageIndex: p }, { acc }));
         for (const f of page) {
           n++;
           const tgId = String(f.telegramFanId || "");
@@ -379,9 +419,9 @@ module.exports = function integr({ sql, chat, seal, open, vault, scripts }) {
       }
       const to = new Date(), from = new Date(Date.now() - 30 * 86400e3);
       let stats = null;
-      try { stats = await oc("get_stats", { platform: "telegram", creatorIds: [cid], startDate: from.toISOString().slice(0, 10), endDate: to.toISOString().slice(0, 10), timezone: "Europe/Paris" }); } catch (e) { state.statsError = e.message; }
+      try { stats = await oc("get_stats", { platform: "telegram", creatorIds: [cid], startDate: from.toISOString().slice(0, 10), endDate: to.toISOString().slice(0, 10), timezone: "Europe/Paris" }, { acc }); } catch (e) { state.statsError = e.message; }
       let creator = null;
-      try { creator = await oc("get_creator", { creatorId: cid, platform: "telegram" }); } catch {}
+      try { creator = await oc("get_creator", { creatorId: cid, platform: "telegram" }, { acc }); } catch {}
       const c = creator?.creator || creator;
       Object.assign(state, { at: new Date().toISOString(), fans: n, matched, ai: c?.aiEnabled ?? null, sync: c?.syncStatus ?? null, stats: summarizeStats(stats) });
     } catch (e) {
@@ -420,13 +460,13 @@ module.exports = function integr({ sql, chat, seal, open, vault, scripts }) {
     let fanId = f.oc_fan_id;
     if (!fanId) {
       for (const q of [f.username, f.first_name].filter(Boolean)) {
-        const hit = arr(await oc("list_fans", { creatorId: a.oc_creator_id, platform: "telegram", search: q, pageSize: 50 })).find((x) => String(x.telegramFanId) === String(uid));
+        const hit = arr(await oc("list_fans", { creatorId: a.oc_creator_id, platform: "telegram", search: q, pageSize: 50 }, { acc })).find((x) => String(x.telegramFanId) === String(uid));
         if (hit) { fanId = String(hit.fanId || hit.id); break; }
       }
       if (!fanId) throw new Error("Ce fan n’est pas (encore) dans OnlyChat");
       await sql`update tg_fans set oc_fan_id = ${fanId} where account_id = ${acc} and user_id = ${uid}`;
     }
-    await oc("toggle_fan_ai", { creatorId: a.oc_creator_id, platform: "telegram", fanId, aiEnabled: !!on });
+    await oc("toggle_fan_ai", { creatorId: a.oc_creator_id, platform: "telegram", fanId, aiEnabled: !!on }, { acc });
     await sql`update tg_fans set oc_ai = ${!!on}, oc_at = now() where account_id = ${acc} and user_id = ${uid}`;
     return { ok: true, on: !!on };
   }
@@ -437,7 +477,7 @@ module.exports = function integr({ sql, chat, seal, open, vault, scripts }) {
     if (!a?.oc_creator_id) throw new Error("Modèle pas reliée à OnlyChat");
     const out = [];
     for (let p = 0; p < 5; p++) {
-      const page = arr(await oc("list_scripts", { creatorId: a.oc_creator_id, platform: "telegram", pageSize: 100, pageIndex: p }));
+      const page = arr(await oc("list_scripts", { creatorId: a.oc_creator_id, platform: "telegram", pageSize: 100, pageIndex: p }, { acc }));
       for (const s of page) out.push({ id: String(s.id), name: s.name, active: s.isActive ?? s.active ?? null, folder: s.folder?.name ?? s.folderName ?? null, steps: (s.steps || []).length, preview: (s.steps || []).slice(0, 3).map((x) => String(x.message || x.preMediaText || "").slice(0, 120)) });
       if (page.length < 100) break;
     }
@@ -466,7 +506,7 @@ module.exports = function integr({ sql, chat, seal, open, vault, scripts }) {
     const report = [];
     for (const sid of ids) {
       try {
-        const g = await oc("get_script", { creatorId: a.oc_creator_id, platform: "telegram", scriptId: sid });
+        const g = await oc("get_script", { creatorId: a.oc_creator_id, platform: "telegram", scriptId: sid }, { acc });
         const s = g.script || g;
         const steps = [];
         let missing = 0;
@@ -476,7 +516,7 @@ module.exports = function integr({ sql, chat, seal, open, vault, scripts }) {
           let vaultId = null;
           if (mids.length) {
             try {
-              const mb = arr(await oc("get_media_batch", { creatorId: a.oc_creator_id, platform: "telegram", mediaIds: [mids[0]] }));
+              const mb = arr(await oc("get_media_batch", { creatorId: a.oc_creator_id, platform: "telegram", mediaIds: [mids[0]] }, { acc }));
               const m = mb[0] || {};
               const url = m.url || m.originalUrl || m.fullUrl || m.previewUrl || m.previewUrls?.[0] || m.thumbnailUrl;
               if (!url) throw new Error("pas d’adresse");

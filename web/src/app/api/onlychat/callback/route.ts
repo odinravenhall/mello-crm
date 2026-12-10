@@ -12,7 +12,7 @@ export async function GET(req: Request) {
   if (!me) return NextResponse.redirect(base() + "/connexion");
   const q = new URL(req.url).searchParams;
   const jar = await cookies();
-  let c: { s?: string; v?: string; c?: string; a?: string } = {};
+  let c: { s?: string; v?: string; c?: string; a?: string; o?: number } = {};
   try { c = JSON.parse(jar.get(OC_COOKIE)?.value || "{}"); } catch {}
   const back = (k: string, m?: string) => {
     const r = NextResponse.redirect(`${base()}/comptes?oc=${k}${c.a ? "&m_acc=" + c.a : ""}${m ? "&m=" + encodeURIComponent(m.slice(0, 160)) : ""}`);
@@ -24,7 +24,7 @@ export async function GET(req: Request) {
   if (!c.s || !c.v || !c.c || q.get("state") !== c.s || !q.get("code")) return back("erreur", "Connexion expirée, recommence.");
   try {
     const t = await exchange(q.get("code")!, c.v, c.c);
-    const r = await tg("/oc/oauth", { method: "POST", me, body: { access: t.access_token, refresh: t.refresh_token || null, expiresIn: t.expires_in || null, clientId: c.c } });
+    const r = await tg("/oc/oauth", { method: "POST", me, body: { access: t.access_token, refresh: t.refresh_token || null, expiresIn: t.expires_in || null, clientId: c.c, acc: c.o && c.a ? Number(c.a) : null } });
     if (r.status !== 200) return back("erreur", String((r.data as { error?: string }).error || "Le service Telegram refuse l’accès"));
     return back("ok");
   } catch (e) {

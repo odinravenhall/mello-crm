@@ -6,7 +6,7 @@ import { MelloLogo } from "@/ui/brand";
 import { api, Notice, type Account, type Rights } from "./shared";
 import { Modal } from "./Tiles";
 
-type Status = { hasKey: boolean; mode: "session" | "oauth" | "key" | null; since: string | null; email: string | null; org: { name: string | null; balance: number | null } | null; error: string | null };
+type Status = { hasKey: boolean; own: boolean; agency: boolean; mode: "session" | "oauth" | "key" | null; since: string | null; email: string | null; org: { name: string | null; balance: number | null } | null; error: string | null };
 type Creator = { id: string; name: string; ai: unknown; sync: unknown; username: string | null };
 
 const when = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "jamais");
@@ -20,6 +20,8 @@ const LABEL: Record<string, string> = {
 /** Gestion → Comptes → OnlyChat : la clé de l'agence, puis relier cette modèle à sa fiche OnlyChat. */
 export function OcModal({ a, rights, back, onClose, reload }: { a: Account; rights: Rights; back?: { k: string; m: string } | null; onClose: () => void; reload: () => void }) {
   const [showKey, setShowKey] = useState(false);
+  // « Utiliser un autre compte OnlyChat » : le formulaire de connexion, pour cette modèle seulement.
+  const [other, setOther] = useState(false);
   const [st, setSt] = useState<Status | null>(null);
   const [creators, setCreators] = useState<Creator[] | null>(null);
   const [key, setKey] = useState("");
@@ -31,24 +33,25 @@ export function OcModal({ a, rights, back, onClose, reload }: { a: Account; righ
 
   const load = useCallback(async () => {
     try {
-      const s = await api<Status>("oc/status");
+      const s = await api<Status>(`oc/status/${a.id}`);
       setSt(s);
-      if (s.hasKey && !a.oc_creator_id) setCreators(await api<{ creators: Creator[] }>("oc/creators").then((r) => r.creators));
+      setCreators(null);
+      if (s.hasKey && !a.oc_creator_id) setCreators(await api<{ creators: Creator[] }>(`oc/creators/${a.id}`).then((r) => r.creators));
     } catch (e) { setErr((e as Error).message); }
-  }, [a.oc_creator_id]);
+  }, [a.id, a.oc_creator_id]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     if (!sess.ticket || sess.state !== "waiting") return;
     const id = setInterval(async () => {
       try {
-        const j = await api<{ state: string; url?: string | null; error?: string | null }>("oc/session/poll", { ticket: sess.ticket });
+        const j = await api<{ state: string; url?: string | null; error?: string | null }>("oc/session/poll", { ticket: sess.ticket, acc: a.id });
         setSess((p) => ({ ...p, state: j.state, url: j.url ?? p.url }));
-        if (j.state === "done") { setSess((p) => ({ ...p, ticket: null })); reload(); await load(); }
+        if (j.state === "done") { setSess((p) => ({ ...p, ticket: null })); setOther(false); reload(); await load(); }
         if (j.state === "error") { setErr(j.error || "Connexion échouée"); setSess((p) => ({ ...p, ticket: null })); }
       } catch (e) { setErr((e as Error).message); }
     }, 3000);
     return () => clearInterval(id);
-  }, [sess.ticket, sess.state, load, reload]);
+  }, [sess.ticket, sess.state, load, reload, a.id]);
 
   async function run(k: string, fn: () => Promise<unknown>) {
     setBusy(k); setErr(null);
@@ -56,8 +59,14 @@ export function OcModal({ a, rights, back, onClose, reload }: { a: Account; righ
     setBusy(null);
   }
 
+  // Compte propre à la modèle : elle revient à celui de l'agence. Compte de l'agence : coupé pour toutes les modèles qui s'en servent.
   const disconnect = () => {
-    if (!confirm("Déconnecter OnlyChat ? Mello ne lira plus rien chez OnlyChat.")) return;
+    if (st?.own) {
+      if (!confirm(`Déconnecter le compte OnlyChat de ${a.name} ?${st.agency ? " Elle reprendra le compte de l’agence." : ""} Sa liaison à une modèle OnlyChat est retirée.`)) return;
+      run("unkey", () => api("oc/session/logout", { acc: a.id }));
+      return;
+    }
+    if (!confirm("Déconnecter le compte OnlyChat de l’agence ? Toutes les modèles qui n’ont pas leur propre compte ne liront plus rien chez OnlyChat.")) return;
     run("unkey", () => (st?.mode === "session" ? api("oc/session/logout", {}) : api("oc/key", { key: "" })));
   };
   const s = a.oc_state;
@@ -73,17 +82,18 @@ export function OcModal({ a, rights, back, onClose, reload }: { a: Account; righ
         </p>
       ) : null}
 
-      {st && !st.hasKey ? (
+      {st && (!st.hasKey || other || sess.ticket) ? (
         <div className="mt-5 flex flex-col items-center text-center">
           <div className="flex items-center gap-3">
             <span className="grid size-14 place-items-center rounded-[16px]" style={{ background: "#0b1020", boxShadow: "0 0 0 1px var(--sg-line2)" }}><MelloLogo size={32} /></span>
             <span className="h-px w-10" style={{ background: "var(--sg-line2)" }} /><i className="size-1.5 rounded-full" style={{ background: "var(--sg-hi)" }} /><span className="h-px w-10" style={{ background: "var(--sg-line2)" }} />
             <span className="grid size-14 place-items-center rounded-[16px]" style={{ background: "linear-gradient(135deg, #ff4d6d, #e11d48)", color: "#fff" }}><Bot className="size-7" /></span>
           </div>
-          <p className="mt-4 text-[17px] font-bold" style={{ color: "var(--sg-hi)" }}>Relier OnlyChat</p>
-          <p className="mt-1 max-w-[380px] text-[13px]" style={{ color: "var(--sg-mute)" }}>Connecte-toi avec le compte admin OnlyChat de l’agence : tu choisis l’organisation sur OnlyChat et tu cliques « Authorize ». Aucun mot de passe ne passe par Mello.</p>
+          <p className="mt-4 text-[17px] font-bold" style={{ color: "var(--sg-hi)" }}>Relier un compte OnlyChat pour {a.name}</p>
+          <p className="mt-1 max-w-[400px] text-[13px]" style={{ color: "var(--sg-mute)" }}>Ce compte servira seulement à {a.name} : chaque modèle peut avoir le sien. Avec « Se connecter avec OnlyChat », tu choisis l’organisation sur OnlyChat et tu cliques « Authorize » ; aucun mot de passe ne passe par Mello.</p>
+          {other ? <button className="mt-2 text-[12px] font-semibold" style={{ color: "var(--sg-dim)" }} onClick={() => setOther(false)}>Annuler : garder le compte de l’agence</button> : null}
           {rights.ocKey ? (
-            <a href={`/api/onlychat/connect?acc=${a.id}`} className="sq-btn mt-4" style={{ height: 44, paddingInline: 22 }}>Se connecter avec OnlyChat <ArrowRight className="size-4" /></a>
+            <a href={`/api/onlychat/connect?acc=${a.id}&own=1`} className="sq-btn mt-4" style={{ height: 44, paddingInline: 22 }}>Se connecter avec OnlyChat <ArrowRight className="size-4" /></a>
           ) : <p className="mt-3 text-[12.5px]" style={{ color: "var(--sg-warn)" }}>Demande à un admin de relier OnlyChat.</p>}
           {rights.ocKey ? (
             <div className="mt-5 w-full rounded-[10px] p-3 text-left" style={{ background: "var(--sg-s2)", border: "1px solid var(--sg-line)" }}>
@@ -100,12 +110,12 @@ export function OcModal({ a, rights, back, onClose, reload }: { a: Account; righ
                     <p className="mt-1">Si OnlyChat envoie un lien de confirmation par e-mail, colle-le ici :</p>
                     <div className="mt-1 flex gap-2">
                       <input className="sq-field" placeholder="https://…" value={sess.link} onChange={(e) => setSess({ ...sess, link: e.target.value })} />
-                      <button className="sq-btn" disabled={!sess.link.trim()} onClick={() => run("code", async () => { await api("oc/session/code", { ticket: sess.ticket, link: sess.link }); setSess({ ...sess, link: "" }); })}>Envoyer</button>
+                      <button className="sq-btn" disabled={!sess.link.trim()} onClick={() => run("code", async () => { await api("oc/session/code", { ticket: sess.ticket, link: sess.link, acc: a.id }); setSess({ ...sess, link: "" }); })}>Envoyer</button>
                     </div>
                   </div>
                 ) : (
                   <button className="sq-btn" disabled={!sess.email.trim() || !sess.password || !!busy} onClick={() => run("sess", async () => {
-                    const r = await api<{ ticket: string }>("oc/session", { email: sess.email, password: sess.password, proxy: sess.proxy });
+                    const r = await api<{ ticket: string }>("oc/session", { email: sess.email, password: sess.password, proxy: sess.proxy, acc: a.id });
                     setSess({ ...sess, ticket: r.ticket, state: "waiting", url: null });
                   })}>
                     {busy === "sess" ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />} Se connecter
@@ -123,7 +133,7 @@ export function OcModal({ a, rights, back, onClose, reload }: { a: Account; righ
           {rights.ocKey && showKey ? (
             <div className="mt-2 flex w-full gap-2">
               <input className="sq-field font-mono" type="password" autoComplete="off" placeholder="oc_live_…" value={key} onChange={(e) => setKey(e.target.value)} />
-              <button className="sq-btn" disabled={!key.trim() || !!busy} onClick={() => run("key", async () => { await api("oc/key", { key }); setKey(""); })}>
+              <button className="sq-btn" disabled={!key.trim() || !!busy} onClick={() => run("key", async () => { await api("oc/key", { key, acc: a.id }); setKey(""); setOther(false); })}>
                 {busy === "key" ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />} Enregistrer
               </button>
             </div>
@@ -131,21 +141,22 @@ export function OcModal({ a, rights, back, onClose, reload }: { a: Account; righ
         </div>
       ) : null}
 
-      {st?.hasKey ? (
+      {st?.hasKey && !other && !sess.ticket ? (
         <div className="mt-4 flex flex-wrap items-center gap-2 rounded-[10px] px-3 py-2.5 text-[12.5px]" style={{ background: "var(--sg-s2)", border: "1px solid var(--sg-line)", color: "var(--sg-mute)" }}>
           <i className="size-2 rounded-full" style={{ background: st.error ? "var(--sg-neg)" : "var(--sg-good)" }} />
           <span className="min-w-0 flex-1">
+            <span className="sq-tag mr-1.5" style={{ color: st.own ? "var(--sg-acc)" : "var(--sg-mute)" }}>{st.own ? `Compte de ${a.name}` : "Compte de l’agence"}</span>
             {st.mode === "oauth" ? "Connecté au compte OnlyChat" : st.mode === "session" ? "Connecté par e-mail" : "Relié par clé API"} : <b style={{ color: "var(--sg-hi)" }}>{st.org?.name || st.email || "—"}</b>
             {st.org?.balance != null ? ` · solde ${st.org.balance.toLocaleString("fr-FR")} $` : ""}
             {st.error ? <span className="block" style={{ color: "var(--sg-neg)" }}>{st.error}</span> : null}
           </span>
-          {rights.ocKey && st.mode === "key" ? <a href={`/api/onlychat/connect?acc=${a.id}`} className="font-semibold" style={{ color: "var(--sg-acc-soft)" }}>Passer à la connexion par compte</a> : null}
-          {rights.ocKey && st.error && st.mode === "oauth" ? <a href={`/api/onlychat/connect?acc=${a.id}`} className="font-semibold" style={{ color: "var(--sg-acc-soft)" }}>Se reconnecter</a> : null}
-          {rights.ocKey ? <button className="inline-flex items-center gap-1 font-semibold" style={{ color: "var(--sg-neg)" }} onClick={disconnect}><LogOut className="size-3.5" /> Déconnecter OnlyChat</button> : null}
+          {rights.ocKey && !st.own ? <button className="font-semibold" style={{ color: "var(--sg-acc-soft)" }} onClick={() => setOther(true)}>Utiliser un autre compte pour {a.name}</button> : null}
+          {rights.ocKey && st.error && st.mode === "oauth" ? <a href={`/api/onlychat/connect?acc=${a.id}${st.own ? "&own=1" : ""}`} className="font-semibold" style={{ color: "var(--sg-acc-soft)" }}>Se reconnecter</a> : null}
+          {rights.ocKey ? <button className="inline-flex items-center gap-1 font-semibold" style={{ color: "var(--sg-neg)" }} onClick={disconnect}><LogOut className="size-3.5" /> {st.own ? "Déconnecter ce compte" : "Déconnecter (agence)"}</button> : null}
         </div>
       ) : null}
 
-      {st?.hasKey && a.oc_creator_id ? (
+      {st?.hasKey && !other && a.oc_creator_id ? (
         <div className="mt-4 flex flex-col gap-3">
           <div className="flex items-center gap-3 rounded-[6px] p-3" style={{ background: "var(--sg-bg)", border: "1px solid var(--sg-line2)" }}>
             <Link2 className="size-4" style={{ color: "var(--sg-acc)" }} />
@@ -185,7 +196,7 @@ export function OcModal({ a, rights, back, onClose, reload }: { a: Account; righ
         </div>
       ) : null}
 
-      {st?.hasKey && !a.oc_creator_id && rights.onlychat ? (
+      {st?.hasKey && !other && !a.oc_creator_id && rights.onlychat ? (
         <div className="mt-4">
           <p className="sq-label">Quelle modèle OnlyChat (Telegram) est {a.name} ?</p>
           {!creators ? <p className="flex items-center gap-2 text-[13px]" style={{ color: "var(--sg-mute)" }}><Loader2 className="size-4 animate-spin" /> Modèles d’OnlyChat…</p> : null}

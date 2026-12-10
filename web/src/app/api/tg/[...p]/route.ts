@@ -43,7 +43,7 @@ function rightFor(method: string, p: string[], body?: Record<string, unknown>): 
   if (p[0] === "pl") return method === "GET" ? ["planning.view"] : ["planning.edit"];
   if (p[0] === "hooks") return ["admin.api"];
   if (p[0] === "oc") {
-    if (p[1] === "key" || p[1] === "oauth") return ["admin.integrations"];
+    if (p[1] === "key" || p[1] === "oauth" || p[1] === "session") return ["admin.integrations"];
     if (p[1] === "scripts" || p[1] === "import") return ["content.scripts.edit"];
     return ["model.onlychat", "admin.integrations"];
   }
