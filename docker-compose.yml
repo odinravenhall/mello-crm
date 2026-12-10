@@ -28,6 +28,17 @@ services:
       db:
         condition: service_healthy
 
+  # Connexion au site OnlyChat par e-mail / mot de passe (navigateur + VNC), proxy par compte.
+  oc:
+    build: ./oc
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data/oc:/data
+    ports:
+      - "3600:3600"
+      - "5902:5900"
+
   web:
     build: ./web
     restart: unless-stopped
