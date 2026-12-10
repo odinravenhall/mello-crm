@@ -26,7 +26,7 @@ export function OcModal({ a, rights, back, onClose, reload }: { a: Account; righ
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [sess, setSess] = useState<{ email: string; password: string; proxy: string; ticket: string | null; state: string | null; url: string | null; link: string }>(
-    { email: "", password: "", proxy: "", ticket: null, state: null, url: null, link: "" },
+    { email: "", password: "", proxy: "http://193.30.103.243:12323", ticket: null, state: null, url: null, link: "" },
   );
 
   const load = useCallback(async () => {
