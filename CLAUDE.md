@@ -5,7 +5,8 @@ CRM Telegram interne (copie de Moby), en ligne sur https://mellocrm.fun (VPS de 
 ## Mettre à jour le site
 Seulement par GitHub (odinravenhall/mello-crm, branche main) : `git pull` → modifier → `git commit` → `git pull --rebase` → `git push`.
 Chaque push sur main lance GitHub Actions, qui exécute `deploy/deploy-from-git.sh` sur le VPS (sauvegarde Postgres, `git reset --hard origin/main`, `docker compose build` + `up`). Suivre avec `gh run watch`.
-Jamais d'envoi de fichiers à la main sur le VPS, jamais de `push --force`. `.env`, `data/` et `backups/` restent sur le serveur, hors du dépôt.
+Jamais d'envoi de fichiers à la main sur le VPS, jamais de `push --force`.
+⚠️ L'agence pousse aussi depuis le VPS (/opt/mello-crm, clé d'écriture) : TOUJOURS `git pull` avant de travailler et `git pull --rebase` avant de pousser, jamais écraser ses commits. Depuis le 10/12/2026, `main` est protégée sur GitHub (règle « Protéger main » : pas de push forcé, pas de suppression). `.env`, `data/` et `backups/` restent sur le serveur, hors du dépôt.
 
 ## Repères
 - `web/` : site Next.js 16 ; `tg/` : service Telegram (GramJS). Tout nouveau fichier `tg/*.js` va dans la ligne COPY de `tg/Dockerfile`.
