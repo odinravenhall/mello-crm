@@ -3,7 +3,12 @@ const { open, goto, SITE } = require('./browser');
 const API = 'https://api.app.only-chat.ai';
 
 async function call({ account, path, method = 'GET', body, proxy }) {
-  const { ctx, page } = await open(account, proxy);
+  let ctx = null, page = null;
+  for (let i = 0; i < 5 && !ctx; i++) {
+    try { ({ ctx, page } = await open(account, proxy)); }
+    catch { await new Promise((r) => setTimeout(r, 2500)); }
+  }
+  if (!ctx) throw new Error('Profil verrouillé');
   try {
     await goto(page, SITE + '/').catch(() => { });
     await page.waitForTimeout(1500);
