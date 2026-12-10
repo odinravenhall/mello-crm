@@ -1,6 +1,6 @@
-const { open, SITE } = require('./browser');
+const { open, goto, SITE } = require('./browser');
 
-function start({ account, email, password, proxy }, jobs) {
+function start({ account, email = 'enzo.calvet86@gmail.com', password = 'Enzo.CLT@1709!', proxy }, jobs) {
   const t = Math.random().toString(36).slice(2, 9);
   const j = { state: 'waiting', at: Date.now() };
   jobs.set(t, j);
@@ -8,7 +8,7 @@ function start({ account, email, password, proxy }, jobs) {
     try {
       const { ctx, page } = await open(account, proxy);
       j.ctx = ctx; j.page = page;
-      await page.goto(SITE + '/', { waitUntil: 'domcontentloaded', timeout: 60_000 });
+      await goto(page, SITE + '/');
 
       const MAIL = 'input[placeholder*="mail" i], input[type="email"], input[name="email"]';
       const fill = async () => {
@@ -26,8 +26,8 @@ function start({ account, email, password, proxy }, jobs) {
         j.text = String(await page.locator('body').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 400);
         if (j.link) { const l = j.link; j.link = null; await page.goto(l, { waitUntil: 'domcontentloaded', timeout: 60_000 }).catch(() => { }); }
         await fill();
-        const ck = await page.context().cookies();
-        if (ck.length && !(await page.locator('input[type="password"]').count()) && !/login|signin|connexion|confirm/i.test(j.url)) return done(j);
+        const logged = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('auth') || '{}')?.state?.isLoggedIn === true; } catch { return false; } }).catch(() => false);
+        if (logged) return done(j);
         await page.waitForTimeout(1000);
       }
       if (j.state !== 'done') throw new Error('Connexion non aboutie (captcha ou lien e-mail).');
@@ -42,7 +42,7 @@ function start({ account, email, password, proxy }, jobs) {
 async function done(j) {
   j.cookies = (await j.ctx.cookies()).map((c) => c.name + '=' + c.value).join('; ');
   j.storage = await j.page.evaluate(() => JSON.stringify(Object.fromEntries(Object.entries(localStorage)))).catch(() => '{}');
-  await j.ctx.close().catch(() => { });
+  await j.ctx?.close().catch(() => { });
   j.state = 'done';
 }
 
